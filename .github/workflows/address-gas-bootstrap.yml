@@ -1,0 +1,26 @@
+name: Bootstrap standalone Address GAS
+on:
+  push:
+    branches: [address-gas-bootstrap]
+    paths: ['.github/workflows/address-gas-bootstrap.yml','scripts/bootstrap_address_gas.py']
+permissions:
+  contents: read
+concurrency:
+  group: address-gas-bootstrap
+  cancel-in-progress: false
+jobs:
+  bootstrap:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Deploy standalone project only
+        env:
+          GAS_CLASPRC_JSON: ${{ secrets.GAS_CLASPRC_JSON }}
+          GAS_CLIENT_ID: ${{ secrets.GAS_CLIENT_ID }}
+          GAS_CLIENT_SECRET: ${{ secrets.GAS_CLIENT_SECRET }}
+          GAS_REFRESH_TOKEN: ${{ secrets.GAS_REFRESH_TOKEN }}
+        run: python3 scripts/bootstrap_address_gas.py
