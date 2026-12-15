@@ -1,0 +1,69 @@
+name: Deploy isolated Survey GAS candidate once
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/survey-perf-candidate-once.yml']
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Apply and deploy isolated GAS version
+        env:
+          GAS_CLASPRC_JSON: ${{ secrets.GAS_CLASPRC_JSON }}
+        run: |
+          python3 - <<'PY'
+          import os,json,urllib.request,urllib.parse,pathlib,subprocess,sys,importlib.util
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])/'survey-perf'
+          root.mkdir(mode=0o700,exist_ok=True)
+          patchbase='https://raw.githubusercontent.com/lab-google/Survey/fd56f6e0698678f531d29142d5491b7ba061426f/backend/patches/'
+          for name in ['v47_gitpages_perf.py','test_v47_gitpages_perf.cjs']:
+              (root/name).write_bytes(urllib.request.urlopen(patchbase+name,timeout=30).read())
+          spec=importlib.util.spec_from_file_location('patcher',root/'v47_gitpages_perf.py')
+          patcher=importlib.util.module_from_spec(spec);spec.loader.exec_module(patcher)
+          t=json.loads(os.environ['GAS_CLASPRC_JSON'])['tokens']['default']
+          req=urllib.request.Request('https://oauth2.googleapis.com/token',data=urllib.parse.urlencode({'client_id':t['client_id'],'client_secret':t['client_secret'],'refresh_token':t['refresh_token'],'grant_type':'refresh_token'}).encode(),method='POST')
+          token=json.load(urllib.request.urlopen(req,timeout=30))['access_token']
+          base='https://script.googleapis.com/v1/projects/16-7V1GnIxOjqtGA6L64u1PZh0m-djjRX8NGiGQD7uz_pLVhSTAROEqyW'
+          old='/deployments/AKfycbzYckl5w-cl7bG3F2hoX36yu9Du6r0JELSgGDbJA9n-2S6gaGUF-trc1iURHbw5jMKCJQ'
+          def call(path,method='GET',body=None):
+              r=urllib.request.Request(base+path,method=method,headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'},data=json.dumps(body).encode() if body is not None else None)
+              try:
+                  with urllib.request.urlopen(r,timeout=60) as f:return json.load(f)
+              except urllib.error.HTTPError as e:
+                  print('API request failed:',method,path.split('?')[0].split('/')[1],e.code)
+                  raise
+          v=call(old)['deploymentConfig']['versionNumber']
+          assert v==47,'Production version changed; abort'
+          head=call('/content')['files']; live=call('/content?versionNumber=47')['files']
+          assert patcher.digest(head)==patcher.EXPECTED==patcher.digest(live),'Source changed; abort'
+          new=patcher.patch(head)
+          assert len(new)==len(head)
+          p=root/'candidate.json';p.write_text(json.dumps(new,ensure_ascii=False),encoding='utf-8')
+          subprocess.run(['node',str(root/'test_v47_gitpages_perf.cjs'),str(p)],check=True)
+          print('Verified exact v47 baseline and candidate syntax/regression checks',flush=True)
+          # The production deployment stays on v47. Only create a new deployment for GitHub Pages.
+          assert patcher.digest(call('/content')['files'])==patcher.EXPECTED
+          call('/content','PUT',{'files':new})
+          try:
+              assert patcher.digest(call('/content')['files'])==patcher.digest(new),'Candidate upload mismatch'
+              version=call('/versions','POST',{'description':'Survey GitHub Pages performance candidate; production v47 unchanged'})['versionNumber']
+              deploy=call('/deployments','POST',{'versionNumber':version,'manifestFileName':'appsscript','description':'Survey GitHub Pages performance candidate'})
+              assert call(old)['deploymentConfig']['versionNumber']==47
+              entry=next((e for e in deploy.get('entryPoints',[]) if e.get('entryPointType')=='WEB_APP'),None)
+              url=entry['webApp']['url'] if entry else 'https://script.google.com/macros/s/'+deploy['deploymentId']+'/exec'
+              result=json.load(urllib.request.urlopen(url+'?action=ping',timeout=45))
+              assert result.get('data',{}).get('release')=='survey-gitpages-perf-v48', 'Candidate ping not yet ready'
+              print('GAS_CANDIDATE_VERSION='+str(version))
+              print('GAS_CANDIDATE_URL='+url)
+              print('PRODUCTION_VERSION=47; no survey records written')
+          except Exception:
+              if patcher.digest(call('/content')['files'])==patcher.digest(new):
+                  call('/content','PUT',{'files':[{'name':f['name'],'type':f['type'],'source':f['source']} for f in head]})
+              raise
+          
+          PY
