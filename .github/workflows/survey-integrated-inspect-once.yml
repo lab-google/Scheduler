@@ -1,0 +1,40 @@
+name: Inspect Survey write contract
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/survey-integrated-inspect-once.yml']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Inspect selected database functions, not user data
+        env:
+          GAS_CLASPRC_JSON: ${{ secrets.GAS_CLASPRC_JSON }}
+        run: |
+          python3 - <<'PY'
+          import os,json,urllib.request,urllib.parse,re,hashlib
+          t=json.loads(os.environ['GAS_CLASPRC_JSON'])['tokens']['default']
+          req=urllib.request.Request('https://oauth2.googleapis.com/token',data=urllib.parse.urlencode({'client_id':t['client_id'],'client_secret':t['client_secret'],'refresh_token':t['refresh_token'],'grant_type':'refresh_token'}).encode(),method='POST')
+          token=json.load(urllib.request.urlopen(req,timeout=30))['access_token']
+          base='https://script.googleapis.com/v1/projects/16-7V1GnIxOjqtGA6L64u1PZh0m-djjRX8NGiGQD7uz_pLVhSTAROEqyW'
+          prod='/deployments/AKfycbzYckl5w-cl7bG3F2hoX36yu9Du6r0JELSgGDbJA9n-2S6gaGUF-trc1iURHbw5jMKCJQ'
+          candidate='/deployments/AKfycbxDPFnhGSME0A0JjlND6gCdBZPqERP3rV8oiM8lvxS8vwVOyQ4hIUgS3oHz2Kblbq_BfA'
+          def call(path,method='GET',body=None):
+              req=urllib.request.Request(base+path,method=method,headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'},data=json.dumps(body).encode() if body is not None else None)
+              with urllib.request.urlopen(req,timeout=90) as r:return json.load(r)
+
+          assert call(candidate)['deploymentConfig']['versionNumber']==61
+          assert call(prod)['deploymentConfig']['versionNumber']==47
+          files=call('/content?versionNumber=61')['files']
+          funcs={'writeRowBlocks_','appendValueRows_','upsertAnswerRows_','upsertStatusRow_','ensureGuestUser_','applyInventory_','releaseInventory_','pruneRequestRecords_','withIdempotentRequest_','saveAnswers_','respondentSave_','respondentSubmit_','validateAnswers_','readSchema_','keyedRowsWithPositions_','cleanCellForColumn_','isPlainTextColumn_','now_','formatPlainTextColumns_','perfKey_','perfCacheGet_','perfCachePut_','perfCacheRemove_','findExactTextRows_','pageRows_','encodeRowRuns_','rowRunPage_','recordLogin_','projectDb_','getInventory_'}
+          for f in files:
+              if f['type']!='SERVER_JS':continue
+              for m in re.finditer(r'^function (\w+)\([^\n]*\)\s*\{[\s\S]*?(?=^function |\Z)',f['source'],re.M):
+                  if m.group(1) not in funcs:continue
+                  s=m.group(0)
+                  s=re.sub(r"['\"][A-Za-z0-9_-]{30,}['\"]","'<redacted>'",s)
+                  s=re.sub(r'[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}','<redacted>',s)
+                  print('FUNCTION',f['name'],m.group(1),flush=True);print(s[:14000],flush=True)
+          PY
