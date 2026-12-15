@@ -21,7 +21,7 @@ jobs:
           import os,json,urllib.request,urllib.parse,pathlib,subprocess,sys,importlib.util,hashlib,secrets,re,time,concurrent.futures
           root=pathlib.Path(os.environ['RUNNER_TEMP'])/'survey-integrated'
           root.mkdir(mode=0o700,exist_ok=True)
-          raw='https://raw.githubusercontent.com/lab-google/Survey/490e07ef37eb33d3746301837d0737274fa70f6c/backend/'
+          raw='https://raw.githubusercontent.com/lab-google/Survey/b66314b5f9b24fdd2ee392f51c0ec7e587c43cca/backend/'
           for name in ['patches/v47_gitpages_perf.py','patches/v49_gitpages_perf.py','patches/v51_gitpages_perf.py','patches/v53_gitpages_final.py','patches/v55_native_batch.py','patches/v57_replay_cold_page.py','patches/v59_advanced_login.py','patches/v61_integrated.py','tests/test_integrated_perf.cjs','tests/perf_fixture_integrated.gs']:
               p=root/pathlib.Path(name).name;p.write_bytes(urllib.request.urlopen(raw+name,timeout=30).read())
           def module(name):
@@ -110,6 +110,8 @@ jobs:
               fixture_call('verify')
               result=fixture_call('integrated')
               assert result.get('advancedWriteAvailable')
+              fixture_call('durable')
+              fixture_call('alltypesSetup')
               fixture_call('alltypes')
               fixture_call('cleanup');created=False
               call(test_deploy,'DELETE');test_deploy=None
