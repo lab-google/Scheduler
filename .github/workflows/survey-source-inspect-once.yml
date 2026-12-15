@@ -28,7 +28,10 @@ jobs:
           v=call(candidate)['deploymentConfig']['versionNumber']
           assert v==57 and call(prod)['deploymentConfig']['versionNumber']==47
           files=call('/content?versionNumber='+str(v))['files']
-          names={'ReadPerformance':['pageRows_','pageIndexKey_','rowRunIndex_','keyedRow_','statsEpochKey_','invalidatePageIndex_','readHint_','writeHint_'],'Database':['withLock_','appendRecords_','append_','upsertStatusRow_','touchStatus_','invalidateStatsForSheet_'],'ApiResponder':['respondentLogin_','guestSession_','respondentSave_','respondentSubmit_','saveAnswers_'],'Code':['doPost']}
+          names={name:['pageRows_','pagedRows_','pageIndexParts_','pageIndexKey_','pageIndex_','readHintEpoch_','invalidateReadHint_','withIdempotentRequest_','activeQuestionIds_','touchStatus_','logProject_','appendValueRows_','formatPlainTextColumns_','invalidateStatsForSheet_','batchRows_','loadDefinitionRows_','surveyWireVersion_','upsertAnswerRows_','createSession_','assertRevision_'] for name in ['ReadPerformance','Database','ApiResponder','ApiAdmin','Security','Code']}
+          manifest=json.loads(next(f['source'] for f in files if f['type']=='JSON'))
+          print('MANIFEST_DEPENDENCIES',json.dumps(manifest.get('dependencies',{})))
+          print('HAS_SPREADSHEETS_SCOPE',any(x.endswith('/spreadsheets') for x in manifest.get('oauthScopes',[])))
           for f in files:
               if f['name'] not in names:continue
               for fn in names[f['name']]:
