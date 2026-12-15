@@ -1,0 +1,66 @@
+name: Read Survey GAS source once
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/survey-source-read-once.yml']
+permissions:
+  contents: read
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read existing authorized deployment
+        env:
+          GAS_CLASPRC_JSON: ${{ secrets.GAS_CLASPRC_JSON }}
+        run: |
+          python3 - <<'PY'
+          import os,json,urllib.request,urllib.parse,pathlib,subprocess
+          secret=os.environ.get('GAS_CLASPRC_JSON','')
+          if not secret:
+              print('Existing GAS_CLASPRC_JSON is unavailable in this repository')
+              raise SystemExit(1)
+          data=json.loads(secret)
+          t=data.get('tokens',{}).get('default',{})
+          if not all(t.get(k) for k in ('client_id','client_secret','refresh_token')):
+              print('Existing credential format does not support the authorized read')
+              raise SystemExit(1)
+          req=urllib.request.Request('https://oauth2.googleapis.com/token',data=urllib.parse.urlencode({'client_id':t['client_id'],'client_secret':t['client_secret'],'refresh_token':t['refresh_token'],'grant_type':'refresh_token'}).encode(),method='POST')
+          try:
+              token=json.load(urllib.request.urlopen(req,timeout=30))['access_token']
+          except Exception as e:
+              print('OAuth refresh failed:', type(e).__name__, getattr(e,'code',''))
+              raise SystemExit(1)
+          base='https://script.googleapis.com/v1/projects/16-7V1GnIxOjqtGA6L64u1PZh0m-djjRX8NGiGQD7uz_pLVhSTAROEqyW'
+          def get(path):
+              req=urllib.request.Request(base+path,headers={'Authorization':'Bearer '+token})
+              return json.load(urllib.request.urlopen(req,timeout=30))
+          try:
+              d=get('/deployments/AKfycbzYckl5w-cl7bG3F2hoX36yu9Du6r0JELSgGDbJA9n-2S6gaGUF-trc1iURHbw5jMKCJQ')
+              v=d['deploymentConfig']['versionNumber']
+              live=get('/content?versionNumber='+str(v))
+              head=get('/content')
+          except Exception as e:
+              print('Authorized Apps Script read failed:', type(e).__name__, getattr(e,'code',''))
+              raise SystemExit(1)
+          print('Deployed GAS version:',v)
+          for f in live.get('files',[]):
+              print(f['name'],f['type'],len(f.get('source','')))
+          print('Bootstrap route exists:', any('respondentBootstrap' in f.get('source','') for f in live.get('files',[])))
+          p=pathlib.Path(os.environ['RUNNER_TEMP'])/'survey-read'
+          p.mkdir(mode=0o700)
+          (p/'source.json').write_text(json.dumps({'deployment':d,'live':live,'head':head},ensure_ascii=False),encoding='utf-8')
+          (p/'public.pem').write_text("-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvQMQBD9bJe8X8dpQRjyZ\nH3bKr/YZA2/AZD3YhIemuXRHng87qt/XkpDk0LpGygYyCyC6n1VY7vaZov5m6niO\nEZsbvZKX2adIXpTxqF12uPZ4FlVqbOL1qA0MCy2eSddFtP5i4uTRyVSLZOn/EWBC\nQk2I01W5L/cNgPL1MWdlCxnYUxDLy2IUZS+5WAa+h3q51I++eiJj+T/t+P+jRXN7\nLE5gHn6WHqOEDS/IXD9FrzrAcWhet2MR8OLDdyaMDMpNnQngL6sQME+RnyA97azh\ncKkBHZsCNa1pw/SG91rqgaJY2xSWXQIdEsMXgeG7ZiHEzsb5hxCAJvukxU7L/EHW\nNQIDAQAB\n-----END PUBLIC KEY-----\\n".replace('\\n','\n'))
+          subprocess.run(['openssl','rand','-hex','-out',str(p/'key'),'32'],check=True)
+          subprocess.run(['openssl','enc','-aes-256-cbc','-pbkdf2','-salt','-in',str(p/'source.json'),'-out',str(p/'source.enc'),'-pass','file:'+str(p/'key')],check=True)
+          subprocess.run(['openssl','pkeyutl','-encrypt','-pubin','-inkey',str(p/'public.pem'),'-pkeyopt','rsa_padding_mode:oaep','-pkeyopt','rsa_oaep_md:sha256','-in',str(p/'key'),'-out',str(p/'key.enc')],check=True)
+          (p/'source.json').unlink()
+          (p/'key').unlink()
+          
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: survey-source-encrypted
+          path: |
+            ${{ runner.temp }}/survey-read/source.enc
+            ${{ runner.temp }}/survey-read/key.enc
+          retention-days: 1
