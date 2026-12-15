@@ -19,15 +19,15 @@ jobs:
         run: |
           python3 - <<'PY'
           import os,json,urllib.request,urllib.parse,pathlib,subprocess,sys,importlib.util,hashlib,secrets,re,time,concurrent.futures
-          root=pathlib.Path(os.environ['RUNNER_TEMP'])/'survey-perf-advanced'
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])/'survey-integrated'
           root.mkdir(mode=0o700,exist_ok=True)
-          raw='https://raw.githubusercontent.com/lab-google/Survey/47b24d180bd482e87c61a260c2d68d1e5aa99f0c/backend/'
-          for name in ['patches/v47_gitpages_perf.py','patches/v49_gitpages_perf.py','patches/v51_gitpages_perf.py','patches/v53_gitpages_final.py','patches/v55_native_batch.py','patches/v57_replay_cold_page.py','patches/v59_advanced_login.py','tests/test_advanced_perf.cjs','tests/perf_fixture_advanced.gs']:
+          raw='https://raw.githubusercontent.com/lab-google/Survey/490e07ef37eb33d3746301837d0737274fa70f6c/backend/'
+          for name in ['patches/v47_gitpages_perf.py','patches/v49_gitpages_perf.py','patches/v51_gitpages_perf.py','patches/v53_gitpages_final.py','patches/v55_native_batch.py','patches/v57_replay_cold_page.py','patches/v59_advanced_login.py','patches/v61_integrated.py','tests/test_integrated_perf.cjs','tests/perf_fixture_integrated.gs']:
               p=root/pathlib.Path(name).name;p.write_bytes(urllib.request.urlopen(raw+name,timeout=30).read())
           def module(name):
               spec=importlib.util.spec_from_file_location(name,root/(name+'.py'))
               m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m);return m
-          oldpatch=module('v47_gitpages_perf');middlepatch=module('v49_gitpages_perf');thirdpatch=module('v51_gitpages_perf');finalpatch=module('v53_gitpages_final');nativepatch=module('v55_native_batch');replaypatch=module('v57_replay_cold_page');patch=module('v59_advanced_login')
+          oldpatch=module('v47_gitpages_perf');middlepatch=module('v49_gitpages_perf');thirdpatch=module('v51_gitpages_perf');finalpatch=module('v53_gitpages_final');nativepatch=module('v55_native_batch');replaypatch=module('v57_replay_cold_page');advancedpatch=module('v59_advanced_login');patch=module('v61_integrated')
           t=json.loads(os.environ['GAS_CLASPRC_JSON'])['tokens']['default']
           req=urllib.request.Request('https://oauth2.googleapis.com/token',data=urllib.parse.urlencode({'client_id':t['client_id'],'client_secret':t['client_secret'],'refresh_token':t['refresh_token'],'grant_type':'refresh_token'}).encode(),method='POST')
           token=json.load(urllib.request.urlopen(req,timeout=30))['access_token']
@@ -39,7 +39,7 @@ jobs:
               with urllib.request.urlopen(req,timeout=90) as r:return json.load(r)
           def clean(files):return [{k:f[k] for k in ('name','type','source')} for f in files]
           assert call(prod)['deploymentConfig']['versionNumber']==47
-          config=call(candidate)['deploymentConfig'];assert config['versionNumber']==59
+          config=call(candidate)['deploymentConfig'];assert config['versionNumber']==61
           v47=call('/content?versionNumber=47')['files']
           v49=call('/content?versionNumber=49')['files']
           v51=call('/content?versionNumber=51')['files']
@@ -47,21 +47,23 @@ jobs:
           v55=call('/content?versionNumber=55')['files']
           v57=call('/content?versionNumber=57')['files']
           v59=call('/content?versionNumber=59')['files']
+          v61=call('/content?versionNumber=61')['files']
           head=call('/content')['files']
           assert patch.digest(oldpatch.patch(v47))==patch.digest(v49),'Unexpected v49 baseline'
           assert patch.digest(middlepatch.patch(v49))==patch.digest(v51),'Unexpected v51 baseline'
           assert patch.digest(thirdpatch.patch(v51))==patch.digest(v53),'Unexpected v53 baseline'
           assert patch.digest(finalpatch.patch(v53))==patch.digest(v55),'Unexpected v55 baseline'
           assert patch.digest(nativepatch.patch(v55))==patch.digest(v57),'Unexpected v57 baseline'
-          assert patch.digest(replaypatch.patch(v57))==patch.digest(v59)==patch.digest(head),'Unexpected HEAD or v59 baseline'
-          new=patch.patch(v59)
+          assert patch.digest(replaypatch.patch(v57))==patch.digest(v59),'Unexpected v59 baseline'
+          assert patch.digest(advancedpatch.patch(v59))==patch.digest(v61)==patch.digest(head),'Unexpected HEAD or v61 baseline'
+          new=patch.patch(v61)
           (root/'candidate.json').write_text(json.dumps(new,ensure_ascii=False),encoding='utf-8')
-          subprocess.run(['node',str(root/'test_advanced_perf.cjs'),str(root/'candidate.json')],check=True)
+          subprocess.run(['node',str(root/'test_integrated_perf.cjs'),str(root/'candidate.json')],check=True)
           print('BASELINE_AND_UNIT_TESTS_PASS',flush=True)
           # Temporarily deploy a token-gated test version; it cannot access the master or
           # another project. Its spreadsheet is unique and gets trashed in finally.
           secret=secrets.token_hex(32);fixture_id=secrets.token_hex(8)
-          h=(root/'perf_fixture_advanced.gs').read_text().replace('__FIXTURE_HASH__',hashlib.sha256(secret.encode()).hexdigest()).replace('__FIXTURE_ID__',fixture_id)
+          h=(root/'perf_fixture_integrated.gs').read_text().replace('__FIXTURE_HASH__',hashlib.sha256(secret.encode()).hexdigest()).replace('__FIXTURE_ID__',fixture_id)
           oldread=next(f['source'] for f in v49 if f['name']=='ReadPerformance')
           m=re.search(r'function keyedRow_\([\s\S]*?\n}\n(?=function statsEpochKey_)',oldread)
           assert m,'Cannot locate baseline numeric function'
@@ -70,7 +72,7 @@ jobs:
           code=next(f for f in fixture if f['name']=='Code')
           anchor="    var action = String(input.action || '');"
           assert code['source'].count(anchor)==1
-          code['source']=code['source'].replace(anchor,anchor+"\n    if(action==='__isolatedSurveyFixture')return json_(surveyFixtureTest_(input));",1)
+          code['source']=code['source'].replace(anchor,anchor+"\n    if(action==='__isolatedSurveyFixture')return json_(surveyFixtureTest_(input));\n    throw apiError_('FORBIDDEN','Temporary fixture only');",1)
           fixture.append({'name':'TemporaryPerformanceFixture','type':'SERVER_JS','source':h})
           (root/'fixture.json').write_text(json.dumps(fixture,ensure_ascii=False),encoding='utf-8')
           subprocess.run(['node','-e',"const fs=require('fs'),vm=require('vm');for(const f of JSON.parse(fs.readFileSync(process.argv[1])))if(f.type==='SERVER_JS')new vm.Script(f.source);",str(root/'fixture.json')],check=True)
@@ -87,35 +89,35 @@ jobs:
               print('FIXTURE_'+op.upper(),json.dumps(res['data'],ensure_ascii=False),flush=True)
               return res['data']
           try:
-              assert patch.digest(call('/content')['files'])==patch.digest(v59)
+              assert patch.digest(call('/content')['files'])==patch.digest(v61)
               call('/content','PUT',{'files':fixture})
               version=call('/versions','POST',{'description':'Temporary isolated Survey performance fixture'})['versionNumber']
               dep=call('/deployments','POST',{'versionNumber':version,'manifestFileName':'appsscript','description':'Temporary isolated Survey fixture'})
               test_deploy='/deployments/'+dep['deploymentId']
               url='https://script.google.com/macros/s/'+dep['deploymentId']+'/exec'
               # Restore a clean HEAD immediately; the fixture deployment is immutable.
-              call('/content','PUT',{'files':clean(v59)})
+              call('/content','PUT',{'files':clean(v61)})
               created=True
               fixture_call('setup')
               probe=fixture_call('probe')
               if not probe.get('available'):
-                  print('ADVANCED_SERVICE_UNAVAILABLE; preserve v59',flush=True)
+                  print('ADVANCED_SERVICE_UNAVAILABLE; preserve v61',flush=True)
                   sys.exit(0)
               exercise=fixture_call('exercise')
               with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
                   tasks=[ex.submit(fixture_call,'concurrent',{'fixtureAccount':a}) for a in ('9002','9003')]
                   for f in tasks:f.result()
               fixture_call('verify')
+              result=fixture_call('integrated')
+              assert result.get('advancedWriteAvailable')
+              fixture_call('alltypes')
               fixture_call('cleanup');created=False
               call(test_deploy,'DELETE');test_deploy=None
               print('ALL_REAL_FIXTURE_TESTS_PASS',flush=True)
-              times=exercise['times']
-              if sum(times['advancedLogin'])>=sum(times['nativeLogin']):
-                  print('ADVANCED_LOGIN_NOT_FASTER; preserve v59',flush=True)
-                  sys.exit(0)
+              print('INTEGRATED_ATOMIC_AND_26_TYPES_PASS',flush=True)
               assert call(prod)['deploymentConfig']['versionNumber']==47
-              assert call(candidate)['deploymentConfig']['versionNumber']==59
-              assert patch.digest(call('/content')['files'])==patch.digest(v59)
+              assert call(candidate)['deploymentConfig']['versionNumber']==61
+              assert patch.digest(call('/content')['files'])==patch.digest(v61)
               call('/content','PUT',{'files':new})
               assert patch.digest(call('/content')['files'])==patch.digest(new)
               ver=call('/versions','POST',{'description':'Survey GitHub Pages verified performance update'})['versionNumber']
@@ -123,7 +125,7 @@ jobs:
               call(candidate,'PUT',{'deploymentConfig':update})
               candidate_url='https://script.google.com/macros/s/'+candidate.split('/')[-1]+'/exec'
               res=json.load(urllib.request.urlopen(candidate_url+'?action=ping',timeout=45))
-              assert res['ok'] and res['data']['release']=='survey-gitpages-perf-advanced'
+              assert res['ok'] and res['data']['release']=='survey-gitpages-integrated'
               assert call(prod)['deploymentConfig']['versionNumber']==47
               published=True
               print('CANDIDATE_VERSION='+str(ver)+'; PRODUCTION_VERSION=47',flush=True)
@@ -137,10 +139,10 @@ jobs:
               if not published:
                   # Do not touch a concurrent third-party source modification.
                   try:
-                      if call(candidate)['deploymentConfig']['versionNumber']!=59:
-                          call(candidate,'PUT',{'deploymentConfig':{'versionNumber':59,'manifestFileName':'appsscript','description':'Restored verified v59'}})
+                      if call(candidate)['deploymentConfig']['versionNumber']!=61:
+                          call(candidate,'PUT',{'deploymentConfig':{'versionNumber':61,'manifestFileName':'appsscript','description':'Restored verified v61'}})
                       current=patch.digest(call('/content')['files'])
-                      if current in [patch.digest(new),patch.digest(fixture)]:call('/content','PUT',{'files':clean(v59)})
+                      if current in [patch.digest(new),patch.digest(fixture)]:call('/content','PUT',{'files':clean(v61)})
                   except Exception as e:print('ROLLBACK_FAILED',type(e).__name__,flush=True)
           
           PY
