@@ -52,6 +52,18 @@ jobs:
                           # Only report bounded structural fragments, not literal values or source.
                           print('META', 'ids='+','.join(re.findall(r'\b(?:[a-zA-Z_$][\w$]*_)\b',line)), 'props='+','.join(re.findall(r'\b(?:admin_id|admin_name|email|role|status|password|password_hash|token|admin|data|ok|action)\b',line)), 'return='+str(bool(re.search(r'\breturn\b',line))), 'strings='+','.join(x for x in re.findall(r"""['"]([^'"]{1,50})['"]""",line) if x in ('admin','user','管理員設定','啟用','停用','active','enabled','disabled','正常','adminLogin','register','adminProfile','ADMIN_DISABLED','INVALID_LOGIN','EMAIL_EXISTS','AUTH_REQUIRED')))
           print('METADATA_PASS')
+          current=get('/deployments/AKfycbxDPFnhGSME0A0JjlND6gCdBZPqERP3rV8oiM8lvxS8vwVOyQ4hIUgS3oHz2Kblbq_BfA')['deploymentConfig']['versionNumber']
+          for label,fs in [('HEAD',files),('PREVIEW',get('/content?versionNumber='+str(current))['files'])]:
+              print('AUTH_STATE',label,'module='+str(any(f['name']=='GoogleAuth' for f in fs)),'routes='+str(any(f['name']=='Code' and 'googleAuthStart' in f['source'] and 'googleAuthLogin' in f['source'] for f in fs)))
+          url='https://script.google.com/macros/s/AKfycbxDPFnhGSME0A0JjlND6gCdBZPqERP3rV8oiM8lvxS8vwVOyQ4hIUgS3oHz2Kblbq_BfA/exec'
+          def probe(data):
+              req=urllib.request.Request(url,data=json.dumps(data).encode(),headers={'Content-Type':'text/plain;charset=utf-8'})
+              return json.load(urllib.request.urlopen(req,timeout=45))
+          started=probe({'action':'googleAuthStart'})
+          print('AUTH_START',started.get('ok'),started.get('error',{}).get('code'), 'valid_shape='+str(len(started.get('data',{}).get('nonce',''))==64))
+          if started.get('ok') and started.get('data',{}).get('challengeId'):
+              bad=probe({'action':'googleAuthLogin','challengeId':started['data']['challengeId'],'credential':'invalid'})
+              print('AUTH_INVALID_TOKEN',bad.get('ok'),bad.get('error',{}).get('code'))
           print('INSPECTION_PASS')
           PY
 
