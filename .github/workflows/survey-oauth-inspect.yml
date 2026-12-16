@@ -1,0 +1,43 @@
+name: Survey OAuth backend inspection
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/survey-oauth-inspect.yml']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Inspect auth interfaces
+        env:
+          GAS_CLASPRC_JSON: ${{ secrets.GAS_CLASPRC_JSON }}
+        run: |
+          python3 - <<'PY'
+          import os,json,urllib.request,urllib.parse,re
+          t=json.loads(os.environ['GAS_CLASPRC_JSON'])['tokens']['default']
+          req=urllib.request.Request('https://oauth2.googleapis.com/token',data=urllib.parse.urlencode({'client_id':t['client_id'],'client_secret':t['client_secret'],'refresh_token':t['refresh_token'],'grant_type':'refresh_token'}).encode(),method='POST')
+          token=json.load(urllib.request.urlopen(req,timeout=30))['access_token']
+          base='https://script.googleapis.com/v1/projects/16-7V1GnIxOjqtGA6L64u1PZh0m-djjRX8NGiGQD7uz_pLVhSTAROEqyW'
+          def get(path):
+              req=urllib.request.Request(base+path,headers={'Authorization':'Bearer '+token})
+              return json.load(urllib.request.urlopen(req,timeout=30))
+          for dep in ['AKfycbzYckl5w-cl7bG3F2hoX36yu9Du6r0JELSgGDbJA9n-2S6gaGUF-trc1iURHbw5jMKCJQ','AKfycbxDPFnhGSME0A0JjlND6gCdBZPqERP3rV8oiM8lvxS8vwVOyQ4hIUgS3oHz2Kblbq_BfA']:
+              print('DEPLOYMENT_VERSION',get('/deployments/'+dep)['deploymentConfig']['versionNumber'])
+          files=get('/content')['files']
+          for f in files:
+              src=f['source']
+              if f['type']!='SERVER_JS': continue
+              matches=list(re.finditer(r'function\s+(\w+)\s*\(([^)]*)\)\s*\{',src))
+              for i,m in enumerate(matches):
+                  name=m[1]
+                  if not re.search(r'adminlogin|register|adminauth|session|admin.*email|admin.*profile|admin.*row|admin.*find|admin.*lookup|password|doPost',name,re.I): continue
+                  body=src[m.end():matches[i+1].start() if i+1<len(matches) else len(src)]
+                  calls=sorted(set(re.findall(r'\b([A-Za-z_$][\w$]*_)\s*\(',body)))
+                  fields=sorted(set(re.findall(r'\.(admin_id|admin_name|email|name|role|status|password_hash|password_salt|token|admin|data)\b',body)))
+                  print('INTERFACE',f['name'],name,m[2], 'CALLS',','.join(calls),'FIELDS',','.join(fields))
+              if f['name']=='Code':
+                  print('DISPATCH',[(m[1],m[2]) for m in re.finditer(r"case\s+['\"](adminLogin|register|adminProfile)['\"]\s*:\s*return\s+(\w+)\(",src)])
+          print('INSPECTION_PASS')
+          PY
