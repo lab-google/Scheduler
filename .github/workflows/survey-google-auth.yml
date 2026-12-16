@@ -1,0 +1,102 @@
+name: Survey Google Auth staged deployment
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/survey-google-auth.yml']
+permissions:
+  contents: read
+concurrency:
+  group: survey-gas-auth
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify Google auth and deploy GitHub Pages backend only
+        env:
+          GAS_CLASPRC_JSON: ${{ secrets.GAS_CLASPRC_JSON }}
+        run: |
+          python3 - <<'PY'
+          import os,json,urllib.request,urllib.parse,pathlib,subprocess,hashlib,secrets
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])/'survey-google-auth'
+          root.mkdir(mode=0o700)
+          raw='https://raw.githubusercontent.com/lab-google/Survey/83c9727729617a46b181b00ddad78c6f531914a4/backend/google-auth/'
+          for f in ['GoogleAuth.gs','test_google_auth.cjs']:
+              (root/f).write_bytes(urllib.request.urlopen(raw+f,timeout=30).read())
+          subprocess.run(['node',str(root/'test_google_auth.cjs'),str(root/'GoogleAuth.gs')],check=True)
+          t=json.loads(os.environ['GAS_CLASPRC_JSON'])['tokens']['default']
+          req=urllib.request.Request('https://oauth2.googleapis.com/token',data=urllib.parse.urlencode({'client_id':t['client_id'],'client_secret':t['client_secret'],'refresh_token':t['refresh_token'],'grant_type':'refresh_token'}).encode(),method='POST')
+          token=json.load(urllib.request.urlopen(req,timeout=30))['access_token']
+          base='https://script.googleapis.com/v1/projects/16-7V1GnIxOjqtGA6L64u1PZh0m-djjRX8NGiGQD7uz_pLVhSTAROEqyW'
+          prod='/deployments/AKfycbzYckl5w-cl7bG3F2hoX36yu9Du6r0JELSgGDbJA9n-2S6gaGUF-trc1iURHbw5jMKCJQ'
+          preview='/deployments/AKfycbxDPFnhGSME0A0JjlND6gCdBZPqERP3rV8oiM8lvxS8vwVOyQ4hIUgS3oHz2Kblbq_BfA'
+          def call(path,method='GET',body=None):
+              req=urllib.request.Request(base+path,method=method,headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'},data=json.dumps(body).encode() if body is not None else None)
+              with urllib.request.urlopen(req,timeout=90) as r:return json.load(r)
+          def clean(files):return [{k:f[k] for k in ('name','type','source')} for f in files]
+          def digest(files):return hashlib.sha256(json.dumps(sorted(clean(files),key=lambda f:f['name']),sort_keys=True).encode()).hexdigest()
+          oldprod=call(prod)['deploymentConfig'];old=call(preview)['deploymentConfig']
+          assert oldprod['versionNumber']==47 and old['versionNumber']==64,'Unexpected deployed baseline'
+          head=clean(call('/content')['files'])
+          baseline=clean(call('/content?versionNumber=64')['files'])
+          assert digest(head)==digest(baseline),'Unrecognized HEAD; stop without changing production'
+          new=clean(baseline)
+          code=next(f for f in new if f['name']=='Code')
+          anchor="    var action = String(input.action || '');"
+          assert code['source'].count(anchor)==1,'Routing contract changed'
+          code['source']=code['source'].replace(anchor,anchor+"\n    if(action==='googleAuthStart')return json_(surveyGoogleChallenge_(input));\n    if(action==='googleAuthLogin')return json_(surveyGoogleLogin_(input));",1)
+          new.append({'name':'GoogleAuth','type':'SERVER_JS','source':(root/'GoogleAuth.gs').read_text()})
+          (root/'candidate.json').write_text(json.dumps(new,ensure_ascii=False))
+          subprocess.run(['node','-e',"const fs=require('fs'),vm=require('vm');for(const f of JSON.parse(fs.readFileSync(process.argv[1])))if(f.type==='SERVER_JS')new vm.Script(f.source);",str(root/'candidate.json')],check=True)
+          # Temporary fixture is token-gated and cannot read/write any account data.
+          # Exercise the actual GAS V8 RSA implementation and live Google key retrieval.
+          challenge=secrets.token_hex(32)
+          fixture=clean(new)
+          fc=next(f for f in fixture if f['name']=='Code')
+          assert fc['source'].count(anchor)==1
+          fc['source']=fc['source'].replace(anchor,anchor+"\n    if(action==='__surveyGoogleFixture' && sha256_(String(input.fixtureToken||''))==='"+hashlib.sha256(challenge.encode()).hexdigest()+"')return json_(surveyGoogleFixture_(input));\n    throw apiError_('FORBIDDEN','Fixture only');",1)
+          fixture.append({'name':'GoogleAuthFixture','type':'SERVER_JS','source':"function surveyGoogleFixture_(i){var keys=surveyGoogleKeys_(true);var good=surveyGoogleVerifyRsa_(i.signed,i.signature,i.key);var bad=surveyGoogleVerifyRsa_(i.signed+'x',i.signature,i.key);var c=surveyGoogleChallenge_({}).data;var nonce=surveyGoogleChallengeNonce_(c.challengeId);surveyGoogleConsume_(c.challengeId,nonce);var replay=false;try{surveyGoogleChallengeNonce_(c.challengeId);}catch(e){replay=true;}return {ok:true,data:{good:good,bad:bad,replay:replay,keys:keys.length,nonce:nonce===c.nonce}};}"})
+          # Generate an independent test signature in Node. No signing private key leaves the runner.
+          test=json.loads(subprocess.check_output(['node','-e',"const c=require('crypto');const k=c.generateKeyPairSync('rsa',{modulusLength:2048});const signed='survey-real-gas-fixture';console.log(JSON.stringify({signed,signature:c.sign('sha256',Buffer.from(signed),k.privateKey).toString('base64url'),key:k.publicKey.export({format:'jwk'})}));"],text=True))
+          dep=None;published=False
+          def post(url,data):
+              req=urllib.request.Request(url,data=json.dumps(data).encode(),headers={'Content-Type':'text/plain;charset=utf-8'})
+              return json.load(urllib.request.urlopen(req,timeout=60))
+          try:
+              call('/content','PUT',{'files':fixture})
+              fv=call('/versions','POST',{'description':'Temporary token-gated Google auth fixture'})['versionNumber']
+              d=call('/deployments','POST',{'versionNumber':fv,'manifestFileName':'appsscript','description':'Temporary Google auth fixture'})
+              dep='/deployments/'+d['deploymentId']
+              call('/content','PUT',{'files':baseline})
+              result=post('https://script.google.com/macros/s/'+d['deploymentId']+'/exec',{'action':'__surveyGoogleFixture','fixtureToken':challenge,**test})
+              assert result.get('ok') and result['data']['good'] is True and result['data']['bad'] is False and result['data']['replay'] is True and result['data']['nonce'] is True and result['data']['keys']>0,'GAS fixture did not pass'
+              print('LIVE_GAS_RSA_CHALLENGE_AND_GOOGLE_KEYS_PASS',flush=True)
+              call(dep,'DELETE');dep=None
+              assert digest(call('/content')['files'])==digest(baseline)
+              assert call(preview)['deploymentConfig']['versionNumber']==64 and call(prod)['deploymentConfig']['versionNumber']==47
+              call('/content','PUT',{'files':new})
+              assert digest(call('/content')['files'])==digest(new)
+              v=call('/versions','POST',{'description':'Survey GitHub Pages Google identity login'})['versionNumber']
+              call(preview,'PUT',{'deploymentConfig':{'versionNumber':v,'manifestFileName':'appsscript','description':'Survey GitHub Pages Google identity login'}})
+              url='https://script.google.com/macros/s/'+preview.split('/')[-1]+'/exec'
+              started=post(url,{'action':'googleAuthStart'})
+              assert started.get('ok') and started['data']['clientId'].endswith('.apps.googleusercontent.com') and len(started['data']['nonce'])==64
+              rejected=post(url,{'action':'googleAuthLogin','challengeId':started['data']['challengeId'],'credential':'invalid'})
+              assert rejected.get('ok') is False and rejected['error']['code']=='GOOGLE_AUTH_INVALID'
+              assert call(prod)['deploymentConfig']['versionNumber']==47
+              published=True
+              print('PREVIEW_VERSION='+str(v)+'; LIVE_ENDPOINTS_PASS; PRODUCTION_UNCHANGED',flush=True)
+          finally:
+              if dep:
+                  try:call(dep,'DELETE')
+                  except Exception:print('TEMP_DEPLOY_DELETE_FAILED')
+              if not published:
+                  try:
+                      if call(preview)['deploymentConfig']['versionNumber']!=64:call(preview,'PUT',{'deploymentConfig':old})
+                      if digest(call('/content')['files']) in (digest(new),digest(fixture)):call('/content','PUT',{'files':baseline})
+                  except Exception:print('ROLLBACK_FAILED')
+          PY
