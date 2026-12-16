@@ -24,7 +24,7 @@ jobs:
           import os,json,pathlib,subprocess,urllib.request,urllib.parse,urllib.error,time
           root=pathlib.Path(os.environ['RUNNER_TEMP'])/'survey-google-redirect'
           root.mkdir(mode=0o700)
-          source='https://raw.githubusercontent.com/lab-google/Survey/9fc5aa9ce54a270e70de9bc22cb9e34cfcfdc36c/backend/google-auth/'
+          source='https://raw.githubusercontent.com/lab-google/Survey/d207ae9a368da29023c3aa910a4c6b050f89ff94/backend/google-auth/'
           for f in ['GoogleAuth.gs','test_google_auth.cjs']:
               (root/f).write_bytes(urllib.request.urlopen(source+f,timeout=30).read())
           subprocess.run(['node',str(root/'test_google_auth.cjs'),str(root/'GoogleAuth.gs')],check=True)
@@ -40,9 +40,9 @@ jobs:
           def clean(files):return [{k:f[k] for k in ('name','type','source')} for f in files]
           old=call(preview)['deploymentConfig']
           prod_version=call(prod)['deploymentConfig']['versionNumber']
-          assert old['versionNumber']==67 and prod_version==47,'Unexpected baseline; no deployment changed'
+          assert old['versionNumber']==68 and prod_version==47,'Unexpected baseline; no deployment changed'
           head=clean(call('/content')['files'])
-          candidate=clean(call('/content?versionNumber=67')['files'])
+          candidate=clean(call('/content?versionNumber=68')['files'])
           module=next(f for f in candidate if f['name']=='GoogleAuth')
           module['source']=(root/'GoogleAuth.gs').read_text()
           assert any(f['name']=='Code' and 'googleAuthStart' in f['source'] and 'googleAuthLogin' in f['source'] for f in candidate)
@@ -50,7 +50,7 @@ jobs:
           subprocess.run(['node','-e',"const fs=require('fs'),vm=require('vm');for(const f of JSON.parse(fs.readFileSync(process.argv[1])))if(f.type==='SERVER_JS')new vm.Script(f.source);",str(root/'candidate.json')],check=True)
           try:
               call('/content','PUT',{'files':candidate})
-              version=call('/versions','POST',{'description':'Survey Google redirect OAuth with server-side PKCE'})['versionNumber']
+              version=call('/versions','POST',{'description':'Survey Google verified email automatic binding'})['versionNumber']
           finally:
               call('/content','PUT',{'files':head})
           url='https://script.google.com/macros/s/'+preview.split('/')[-1]+'/exec'
@@ -59,7 +59,7 @@ jobs:
               return json.load(urllib.request.urlopen(req,timeout=30))
           passed=False
           try:
-              call(preview,'PUT',{'deploymentConfig':{'versionNumber':version,'manifestFileName':'appsscript','description':'Survey Google redirect OAuth with PKCE'}})
+              call(preview,'PUT',{'deploymentConfig':{'versionNumber':version,'manifestFileName':'appsscript','description':'Survey verified Google account automatic binding'}})
               for attempt in range(12):
                   started=post({'action':'googleAuthStart','mode':'redirect'})
                   if started.get('ok') and started.get('data',{}).get('url'):break
