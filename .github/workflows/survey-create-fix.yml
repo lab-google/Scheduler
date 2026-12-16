@@ -1,0 +1,128 @@
+name: Survey project creation reliability repair
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/survey-create-fix.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: survey-gas-auth
+  cancel-in-progress: false
+jobs:
+  repair:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test and deploy project creation repair
+        env:
+          GAS_CLASPRC_JSON: ${{ secrets.GAS_CLASPRC_JSON }}
+        run: |
+          python3 - <<'PY'
+          import os,json,urllib.request,urllib.parse,pathlib,subprocess,re,time,secrets
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])/'survey-create'
+          root.mkdir(mode=0o700)
+          raw='https://raw.githubusercontent.com/lab-google/Survey/f6d04031225a403426c49ae58373bde80abbd7d4/backend/project-create/'
+          for f in ['ProjectCreate.gs','test_project_create.cjs']:
+              (root/f).write_bytes(urllib.request.urlopen(raw+f,timeout=30).read())
+          subprocess.run(['node',str(root/'test_project_create.cjs'),str(root/'ProjectCreate.gs')],check=True)
+          t=json.loads(os.environ['GAS_CLASPRC_JSON'])['tokens']['default']
+          req=urllib.request.Request('https://oauth2.googleapis.com/token',data=urllib.parse.urlencode({'client_id':t['client_id'],'client_secret':t['client_secret'],'refresh_token':t['refresh_token'],'grant_type':'refresh_token'}).encode(),method='POST')
+          token=json.load(urllib.request.urlopen(req,timeout=30))['access_token']
+          base='https://script.googleapis.com/v1/projects/16-7V1GnIxOjqtGA6L64u1PZh0m-djjRX8NGiGQD7uz_pLVhSTAROEqyW'
+          preview='/deployments/AKfycbxDPFnhGSME0A0JjlND6gCdBZPqERP3rV8oiM8lvxS8vwVOyQ4hIUgS3oHz2Kblbq_BfA'
+          prod='/deployments/AKfycbzYckl5w-cl7bG3F2hoX36yu9Du6r0JELSgGDbJA9n-2S6gaGUF-trc1iURHbw5jMKCJQ'
+          def call(path,method='GET',body=None):
+              req=urllib.request.Request(base+path,method=method,headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'},data=json.dumps(body).encode() if body is not None else None)
+              with urllib.request.urlopen(req,timeout=90) as r:return json.load(r)
+          def clean(files):return [{k:f[k] for k in ('name','type','source')} for f in files]
+          def change(f,old,new):
+              assert f['source'].count(old)==1,'Unexpected source anchor in '+f['name']
+              f['source']=f['source'].replace(old,new,1)
+          old=call(preview)['deploymentConfig'];prod_version=call(prod)['deploymentConfig']['versionNumber']
+          assert old['versionNumber']==69,'Unexpected preview baseline'
+          head=clean(call('/content')['files'])
+          candidate=clean(call('/content?versionNumber=69')['files'])
+          by={f['name']:f for f in candidate}
+          assert not any(f['name']=='ProjectCreate' for f in candidate)
+          change(by['Code'],'adminCreateProject: adminCreateProject_,','adminCreateProject: surveyCreateProject_, adminCreateProjectStatus: surveyCreateStatus_,')
+          change(by['Setup'],'function createProjectStorage_(admin, name)', 'function createProjectStorage_(admin, name, requestedId)') if 'function createProjectStorage_(admin, name)' in by['Setup']['source'] else change(by['Setup'],'function createProjectStorage_(admin,name)', 'function createProjectStorage_(admin,name,requestedId)')
+          change(by['Setup'],"var id='P'+Utilities.getUuid().replace(/-/g,'').slice(0,10).toUpperCase();","var id=requestedId||('P'+Utilities.getUuid().replace(/-/g,'').slice(0,10).toUpperCase());")
+          change(by['Setup'],'ensureSheets_(ss,PROJECT_SHEETS_);','ss=surveyInitializeProjectSheets_(ss,PROJECT_SHEETS_);')
+          candidate.append({'name':'ProjectCreate','type':'SERVER_JS','source':(root/'ProjectCreate.gs').read_text()})
+          (root/'candidate.json').write_text(json.dumps(candidate,ensure_ascii=False))
+          subprocess.run(['node','-e',"const fs=require('fs'),vm=require('vm');for(const f of JSON.parse(fs.readFileSync(process.argv[1])))if(f.type==='SERVER_JS')new vm.Script(f.source);",str(root/'candidate.json')],check=True)
+          # A separate, one-use, token-gated fixture tests actual storage and all
+          # sheet headers/number formatting. It never touches the master index.
+          fixture=clean(candidate); fc=next(f for f in fixture if f['name']=='Code')
+          nonce=secrets.token_hex(32)
+          import hashlib
+          h=hashlib.sha256(nonce.encode()).hexdigest()
+          anchor="    var action = String(input.action || '');"
+          change(fc,anchor,anchor+"\n    if(action==='__surveyCreateFixture'&&sha256_(String(input.fixtureToken||''))==='"+h+"')return json_(surveyCreateFixture_());\n    throw apiError_('FORBIDDEN','Fixture only');")
+          fixture.append({'name':'ProjectCreateFixture','type':'SERVER_JS','source':"""function surveyCreateFixture_(){
+            var folder=null,ss=null,s=null,started=Date.now();
+            try{
+              folder=DriveApp.createFolder('survey-create-fixture-'+Utilities.getUuid());
+              var start=Date.now();
+              s=createProjectStorage_({admin_folder_id:folder.getId()},'fixture','PTESTCREATEFIXTURE');
+              ss=s.spreadsheet;SpreadsheetApp.flush();
+              var elapsed=Date.now()-start;
+              var all=Object.keys(PROJECT_SHEETS_).every(function(n){
+                var sheet=ss.getSheetByName(n),headers=PROJECT_SHEETS_[n];
+                if(!sheet||sheet.getFrozenRows()!==1)return false;
+                var got=sheet.getRange(1,1,1,headers.length).getValues()[0];
+                if(JSON.stringify(got)!==JSON.stringify(headers))return false;
+                var fmts=sheet.getRange(2,1,1,headers.length).getNumberFormats()[0];
+                return headers.every(function(h,i){return !isPlainTextColumn_(h)||fmts[i]==='@';});
+              });
+              var fields=rows_(ss.getSheetByName('使用者欄位設定'));
+              var f=DriveApp.getFolderById(s.folderId);
+              return {ok:true,data:{storageMs:elapsed,totalMs:Date.now()-started,allSheets:all,sheetCount:Object.keys(PROJECT_SHEETS_).length,fields:fields.length,folders:['signatures','uploads','exports'].every(function(n){return f.getFoldersByName(n).hasNext();}),id:s.projectId==='PTESTCREATEFIXTURE'}};
+            }finally{
+              if(ss)DriveApp.getFileById(ss.getId()).setTrashed(true);
+              if(folder)folder.setTrashed(true);
+            }
+          }"""})
+          fd=None
+          def post(dep,data,timeout=120):
+              url='https://script.google.com/macros/s/'+dep.split('/')[-1]+'/exec'
+              req=urllib.request.Request(url,data=json.dumps(data).encode(),headers={'Content-Type':'text/plain;charset=utf-8'})
+              with urllib.request.urlopen(req,timeout=timeout) as res:return json.load(res)
+          try:
+              call('/content','PUT',{'files':fixture})
+              fv=call('/versions','POST',{'description':'Temporary isolated project initialization verification'})['versionNumber']
+              fd='/deployments/'+call('/deployments','POST',{'versionNumber':fv,'manifestFileName':'appsscript','description':'Temporary isolated project initialization fixture'})['deploymentId']
+              call('/content','PUT',{'files':head})
+              result=post(fd,{'action':'__surveyCreateFixture','fixtureToken':nonce},150)
+              assert result.get('ok'),'Actual storage fixture failed'
+              d=result['data']
+              print('REAL_STORAGE_FIXTURE',json.dumps(d),flush=True)
+              assert d['allSheets'] and d['fields']==2 and d['folders'] and d['id']
+          finally:
+              if fd:call(fd,'DELETE')
+              call('/content','PUT',{'files':head})
+          assert call(preview)['deploymentConfig']['versionNumber']==69
+          try:
+              call('/content','PUT',{'files':candidate})
+              version=call('/versions','POST',{'description':'Survey project create idempotency and lock scope repair'})['versionNumber']
+          finally:
+              call('/content','PUT',{'files':head})
+          passed=False
+          try:
+              call(preview,'PUT',{'deploymentConfig':{'versionNumber':version,'manifestFileName':'appsscript','description':'Survey project create idempotency and storage setup repair'}})
+              for i in range(12):
+                  r=post(preview,{'action':'adminCreateProjectStatus','requestId':'fixture-1234567890','token':'invalid-fixture'})
+                  if r.get('error',{}).get('code') not in ('NOT_FOUND',None):break
+                  time.sleep(3)
+              else:raise RuntimeError('New status endpoint not deployed')
+              assert r.get('ok') is False and r.get('error',{}).get('code')!='NOT_FOUND'
+              assert call(prod)['deploymentConfig']['versionNumber']==prod_version
+              passed=True
+              print('PROJECT_CREATE_DEPLOYED_VERSION',version,'PRODUCTION_UNCHANGED',flush=True)
+          finally:
+              if not passed:call(preview,'PUT',{'deploymentConfig':old})
+          PY
