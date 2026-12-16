@@ -25,7 +25,7 @@ jobs:
           import os,json,urllib.request,urllib.parse,pathlib,subprocess,re,time,secrets
           root=pathlib.Path(os.environ['RUNNER_TEMP'])/'survey-create'
           root.mkdir(mode=0o700)
-          raw='https://raw.githubusercontent.com/lab-google/Survey/f6d04031225a403426c49ae58373bde80abbd7d4/backend/project-create/'
+          raw='https://raw.githubusercontent.com/lab-google/Survey/f0b59943c99f13d07d6e3608add5af3ea2915352/backend/project-create/'
           for f in ['ProjectCreate.gs','test_project_create.cjs']:
               (root/f).write_bytes(urllib.request.urlopen(raw+f,timeout=30).read())
           subprocess.run(['node',str(root/'test_project_create.cjs'),str(root/'ProjectCreate.gs')],check=True)
@@ -51,7 +51,7 @@ jobs:
           change(by['Code'],'adminCreateProject: adminCreateProject_,','adminCreateProject: surveyCreateProject_, adminCreateProjectStatus: surveyCreateStatus_,')
           change(by['Setup'],'function createProjectStorage_(admin, name)', 'function createProjectStorage_(admin, name, requestedId)') if 'function createProjectStorage_(admin, name)' in by['Setup']['source'] else change(by['Setup'],'function createProjectStorage_(admin,name)', 'function createProjectStorage_(admin,name,requestedId)')
           change(by['Setup'],"var id='P'+Utilities.getUuid().replace(/-/g,'').slice(0,10).toUpperCase();","var id=requestedId||('P'+Utilities.getUuid().replace(/-/g,'').slice(0,10).toUpperCase());")
-          change(by['Setup'],'ensureSheets_(ss,PROJECT_SHEETS_);','ss=surveyInitializeProjectSheets_(ss,PROJECT_SHEETS_);')
+          change(by['Setup'],"var ss=SpreadsheetApp.create('專案資料庫_'+safeName); DriveApp.getFileById(ss.getId()).moveTo(folder); ensureSheets_(ss,PROJECT_SHEETS_);","var ss=surveyCreateWorkbook_('專案資料庫_'+safeName,PROJECT_SHEETS_); DriveApp.getFileById(ss.getId()).moveTo(folder);")
           candidate.append({'name':'ProjectCreate','type':'SERVER_JS','source':(root/'ProjectCreate.gs').read_text()})
           (root/'candidate.json').write_text(json.dumps(candidate,ensure_ascii=False))
           subprocess.run(['node','-e',"const fs=require('fs'),vm=require('vm');for(const f of JSON.parse(fs.readFileSync(process.argv[1])))if(f.type==='SERVER_JS')new vm.Script(f.source);",str(root/'candidate.json')],check=True)
@@ -65,7 +65,7 @@ jobs:
           change(fc,anchor,anchor+"\n    if(action==='__surveyCreateFixture'&&sha256_(String(input.fixtureToken||''))==='"+h+"')return json_(surveyCreateFixture_());\n    throw apiError_('FORBIDDEN','Fixture only');")
           setup=next(f for f in fixture if f['name']=='Setup')
           # Instrument the isolated fixture only; no production account values are logged.
-          for before,label in [("var adminFolder=DriveApp.getFolderById","parent_folder"),("var folder=adminFolder.createFolder","project_folder"),("var ss=SpreadsheetApp.create","spreadsheet_create"),("DriveApp.getFileById(ss.getId()).moveTo(folder)","spreadsheet_move"),("ss=surveyInitializeProjectSheets_","sheet_init"),("folder.createFolder('signatures')","subfolders"),("append_(ss.getSheetByName('使用者欄位設定')","default_fields")]:
+          for before,label in [("var adminFolder=DriveApp.getFolderById","parent_folder"),("var folder=adminFolder.createFolder","project_folder"),("var ss=surveyCreateWorkbook_","spreadsheet_create"),("DriveApp.getFileById(ss.getId()).moveTo(folder)","spreadsheet_move"),("folder.createFolder('signatures')","subfolders"),("append_(ss.getSheetByName('使用者欄位設定')","default_fields")]:
               assert before in setup['source'],label
               setup['source']=setup['source'].replace(before,"surveyCreateFixtureStage_='"+label+"';"+before,1)
           fixture.append({'name':'ProjectCreateFixture','type':'SERVER_JS','source':"""var surveyCreateFixtureStage_="start";\n          function surveyCreateFixture_(){
