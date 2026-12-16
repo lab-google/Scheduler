@@ -21,10 +21,10 @@ jobs:
           GAS_CLASPRC_JSON: ${{ secrets.GAS_CLASPRC_JSON }}
         run: |
           python3 - <<'PY'
-          import os,json,urllib.request,urllib.parse,pathlib,subprocess,hashlib,secrets
+          import os,json,urllib.request,urllib.parse,urllib.error,pathlib,subprocess,hashlib,secrets,re
           root=pathlib.Path(os.environ['RUNNER_TEMP'])/'survey-google-auth'
           root.mkdir(mode=0o700)
-          raw='https://raw.githubusercontent.com/lab-google/Survey/83c9727729617a46b181b00ddad78c6f531914a4/backend/google-auth/'
+          raw='https://raw.githubusercontent.com/lab-google/Survey/0ebb330417943412e1674c44920187542d3b36d5/backend/google-auth/'
           for f in ['GoogleAuth.gs','test_google_auth.cjs']:
               (root/f).write_bytes(urllib.request.urlopen(raw+f,timeout=30).read())
           subprocess.run(['node',str(root/'test_google_auth.cjs'),str(root/'GoogleAuth.gs')],check=True)
@@ -36,7 +36,13 @@ jobs:
           preview='/deployments/AKfycbxDPFnhGSME0A0JjlND6gCdBZPqERP3rV8oiM8lvxS8vwVOyQ4hIUgS3oHz2Kblbq_BfA'
           def call(path,method='GET',body=None):
               req=urllib.request.Request(base+path,method=method,headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'},data=json.dumps(body).encode() if body is not None else None)
-              with urllib.request.urlopen(req,timeout=90) as r:return json.load(r)
+              try:
+                  with urllib.request.urlopen(req,timeout=90) as r:return json.load(r)
+              except urllib.error.HTTPError as e:
+                  err=json.loads(e.read()).get('error',{})
+                  msg=str(err.get('message',''))
+                  print('GAS_API_ERROR',e.code,err.get('status'),'syntax='+str('syntax' in msg.lower()),'line='+str(re.findall(r'line[: ]+(\\d+)',msg,re.I)),flush=True)
+                  raise
           def clean(files):return [{k:f[k] for k in ('name','type','source')} for f in files]
           def digest(files):return hashlib.sha256(json.dumps(sorted(clean(files),key=lambda f:f['name']),sort_keys=True).encode()).hexdigest()
           oldprod=call(prod)['deploymentConfig'];old=call(preview)['deploymentConfig']
