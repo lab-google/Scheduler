@@ -39,5 +39,18 @@ jobs:
                   print('INTERFACE',f['name'],name,m[2], 'CALLS',','.join(calls),'FIELDS',','.join(fields))
               if f['name']=='Code':
                   print('DISPATCH',[(m[1],m[2]) for m in re.finditer(r"case\s+['\"](adminLogin|register|adminProfile)['\"]\s*:\s*return\s+(\w+)\(",src)])
+          for f in files:
+              if f['name'] not in ('Accounts','ApiAdmin','Code','Security','Setup'): continue
+              src=f['source']
+              matches=list(re.finditer(r'function\s+(\w+)\s*\(([^)]*)\)\s*\{',src))
+              for i,m in enumerate(matches):
+                  if m[1] not in ('register_','adminLogin_','routeRequest_','publicAdmin_','adminProfile_','adminUpdateProfile_','createSession_','adminPasswordMatches_','setupMaster_','formatAdminPasswordColumn_'): continue
+                  b=src[m.end():matches[i+1].start() if i+1<len(matches) else len(src)]
+                  print('SHAPE',f['name'],m[1])
+                  for line in b.splitlines():
+                      if re.search(r'adminLogin|register_|rowsByEmail_|firstKey_|createSession_|publicAdmin_|master_\(|\.status|\.role|password|return |switch\s*\(|action[ :]',line,re.I):
+                          # Only report bounded structural fragments, not literal values or source.
+                          print('META', 'ids='+','.join(re.findall(r'\b(?:[a-zA-Z_$][\w$]*_)\b',line)), 'props='+','.join(re.findall(r'\b(?:admin_id|admin_name|email|role|status|password|password_hash|token|admin|data|ok|action)\b',line)), 'return='+str(bool(re.search(r'\breturn\b',line))), 'strings='+','.join(x for x in re.findall(r"""['"]([^'"]{1,50})['"]""",line) if x in ('admin','user','管理員設定','啟用','停用','active','enabled','disabled','正常','adminLogin','register','adminProfile','ADMIN_DISABLED','INVALID_LOGIN','EMAIL_EXISTS','AUTH_REQUIRED')))
+          print('METADATA_PASS')
           print('INSPECTION_PASS')
           PY
