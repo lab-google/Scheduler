@@ -76,17 +76,17 @@ jobs:
               s=createProjectStorage_({admin_folder_id:folder.getId()},'fixture','PTESTCREATEFIXTURE');
               ss=s.spreadsheet;stage='flush';SpreadsheetApp.flush();
               var elapsed=Date.now()-start;
-              stage='headers';var all=Object.keys(PROJECT_SHEETS_).every(function(n){
+              stage='headers';var failures=[];var all=Object.keys(PROJECT_SHEETS_).map(function(n){
                 var sheet=ss.getSheetByName(n),headers=PROJECT_SHEETS_[n];
-                if(!sheet||sheet.getFrozenRows()!==1)return false;
+                if(!sheet||sheet.getFrozenRows()!==1){failures.push({sheet:n,issue:'missing_or_frozen'});return false;}
                 var got=sheet.getRange(1,1,1,headers.length).getValues()[0];
-                if(JSON.stringify(got)!==JSON.stringify(headers))return false;
+                if(JSON.stringify(got)!==JSON.stringify(headers)){failures.push({sheet:n,issue:'headers'});return false;}
                 var fmts=sheet.getRange(2,1,1,headers.length).getNumberFormats()[0];
-                return headers.every(function(h,i){return !isPlainTextColumn_(h)||fmts[i]==='@';});
-              });
+                var bad=headers.map(function(h,i){return isPlainTextColumn_(h)&&fmts[i]!=='@'?i:-1;}).filter(function(i){return i>=0;});if(bad.length)failures.push({sheet:n,issue:'format',columns:bad});return !bad.length;
+              }).every(Boolean);
               stage='fields';var fields=rows_(ss.getSheetByName('使用者欄位設定'));
               var f=DriveApp.getFolderById(s.folderId);
-              return {ok:true,data:{storageMs:elapsed,totalMs:Date.now()-started,allSheets:all,sheetCount:Object.keys(PROJECT_SHEETS_).length,fields:fields.length,folders:['signatures','uploads','exports'].every(function(n){return f.getFoldersByName(n).hasNext();}),id:s.projectId==='PTESTCREATEFIXTURE'}};
+              return {ok:true,data:{storageMs:elapsed,totalMs:Date.now()-started,allSheets:all,failures:failures,sheetCount:Object.keys(PROJECT_SHEETS_).length,fields:fields.length,folders:['signatures','uploads','exports'].every(function(n){return f.getFoldersByName(n).hasNext();}),id:s.projectId==='PTESTCREATEFIXTURE'}};
             }catch(e){return {ok:true,data:{fixtureFailure:stage,storageStage:surveyCreateFixtureStage_,kind:String(e&&e.name||'Error'),nullReceiver:/Cannot read properties of null/.test(String(e&&e.message||'')),undefinedReceiver:/Cannot read properties of undefined/.test(String(e&&e.message||'')),notFunction:/is not a function/.test(String(e&&e.message||''))}};}finally{
               if(ss)DriveApp.getFileById(ss.getId()).setTrashed(true);
               if(folder)folder.setTrashed(true);
