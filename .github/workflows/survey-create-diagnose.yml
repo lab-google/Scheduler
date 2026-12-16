@@ -49,6 +49,13 @@ jobs:
           for n in targets:
               body=funcs[n][2]
               for m in re.finditer(r'\b(?:waitLock|tryLock)\s*\(\s*(\d+)\s*\)',body):print('LOCK_TIMEOUT_MS',n,m[1])
+          for n in ['adminCreateProject_','createProjectStorage_','ensureSheets_','withLock_','projectSummary_']:
+              f,args,body=funcs[n]
+              # Show only safe code structure; redact all long literals, URLs, and actual IDs.
+              safe=re.sub(r"""(['"])(?:(?!\1).){24,}?\1""", "'[literal omitted]'",body)
+              print('CREATE_STRUCTURE',n,safe[:12000])
+          code=next(f['source'] for f in files if f['name']=='Code')
+          print('CREATE_DISPATCH', [l.strip()[:250] for l in code.splitlines() if 'adminCreateProject' in l])
           url='https://script.google.com/macros/s/'+dep+'/exec'
           for action in ['ping','googleAuthStart']:
               for i in range(2):
