@@ -63,7 +63,12 @@ jobs:
           h=hashlib.sha256(nonce.encode()).hexdigest()
           anchor="    var action = String(input.action || '');"
           change(fc,anchor,anchor+"\n    if(action==='__surveyCreateFixture'&&sha256_(String(input.fixtureToken||''))==='"+h+"')return json_(surveyCreateFixture_());\n    throw apiError_('FORBIDDEN','Fixture only');")
-          fixture.append({'name':'ProjectCreateFixture','type':'SERVER_JS','source':"""function surveyCreateFixture_(){
+          setup=next(f for f in fixture if f['name']=='Setup')
+          # Instrument the isolated fixture only; no production account values are logged.
+          for before,label in [("var adminFolder=DriveApp.getFolderById","parent_folder"),("var folder=adminFolder.createFolder","project_folder"),("var ss=SpreadsheetApp.create","spreadsheet_create"),("DriveApp.getFileById(ss.getId()).moveTo(folder)","spreadsheet_move"),("ss=surveyInitializeProjectSheets_","sheet_init"),("folder.createFolder('signatures')","subfolders"),("append_(ss.getSheetByName('使用者欄位設定')","default_fields")]:
+              assert before in setup['source'],label
+              setup['source']=setup['source'].replace(before,"surveyCreateFixtureStage_='"+label+"';"+before,1)
+          fixture.append({'name':'ProjectCreateFixture','type':'SERVER_JS','source':"""var surveyCreateFixtureStage_="start";\n          function surveyCreateFixture_(){
             var folder=null,ss=null,s=null,started=Date.now(),stage='folder';
             try{
               folder=DriveApp.createFolder('survey-create-fixture-'+Utilities.getUuid());
@@ -82,7 +87,7 @@ jobs:
               stage='fields';var fields=rows_(ss.getSheetByName('使用者欄位設定'));
               var f=DriveApp.getFolderById(s.folderId);
               return {ok:true,data:{storageMs:elapsed,totalMs:Date.now()-started,allSheets:all,sheetCount:Object.keys(PROJECT_SHEETS_).length,fields:fields.length,folders:['signatures','uploads','exports'].every(function(n){return f.getFoldersByName(n).hasNext();}),id:s.projectId==='PTESTCREATEFIXTURE'}};
-            }catch(e){return {ok:true,data:{fixtureFailure:stage,kind:String(e&&e.name||'Error')}};}finally{
+            }catch(e){return {ok:true,data:{fixtureFailure:stage,storageStage:surveyCreateFixtureStage_,kind:String(e&&e.name||'Error'),nullReceiver:/Cannot read properties of null/.test(String(e&&e.message||'')),undefinedReceiver:/Cannot read properties of undefined/.test(String(e&&e.message||'')),notFunction:/is not a function/.test(String(e&&e.message||''))}};}finally{
               if(ss)DriveApp.getFileById(ss.getId()).setTrashed(true);
               if(folder)folder.setTrashed(true);
             }
