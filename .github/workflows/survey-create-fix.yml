@@ -98,6 +98,7 @@ jobs:
               fd='/deployments/'+call('/deployments','POST',{'versionNumber':fv,'manifestFileName':'appsscript','description':'Temporary isolated project initialization fixture'})['deploymentId']
               call('/content','PUT',{'files':head})
               result=post(fd,{'action':'__surveyCreateFixture','fixtureToken':nonce},150)
+              print('FIXTURE_RESPONSE_CODE',result.get('ok'),result.get('error',{}).get('code'),flush=True)
               assert result.get('ok'),'Actual storage fixture failed'
               d=result['data']
               print('REAL_STORAGE_FIXTURE',json.dumps(d),flush=True)
