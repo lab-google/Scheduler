@@ -54,3 +54,5 @@ jobs:
           print('METADATA_PASS')
           print('INSPECTION_PASS')
           PY
+
+# Recheck current deployment versions before choosing a verified baseline.
