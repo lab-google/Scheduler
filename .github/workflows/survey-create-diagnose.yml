@@ -1,0 +1,61 @@
+name: Diagnose Survey project creation latency
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/survey-create-diagnose.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Inspect deployed creation call structure and read-only timings
+        env:
+          GAS_CLASPRC_JSON: ${{ secrets.GAS_CLASPRC_JSON }}
+        run: |
+          python3 - <<'PY'
+          import os,json,urllib.request,urllib.parse,re,time
+          t=json.loads(os.environ['GAS_CLASPRC_JSON'])['tokens']['default']
+          req=urllib.request.Request('https://oauth2.googleapis.com/token',data=urllib.parse.urlencode({'client_id':t['client_id'],'client_secret':t['client_secret'],'refresh_token':t['refresh_token'],'grant_type':'refresh_token'}).encode(),method='POST')
+          token=json.load(urllib.request.urlopen(req,timeout=30))['access_token']
+          base='https://script.googleapis.com/v1/projects/16-7V1GnIxOjqtGA6L64u1PZh0m-djjRX8NGiGQD7uz_pLVhSTAROEqyW'
+          def get(path):
+              req=urllib.request.Request(base+path,headers={'Authorization':'Bearer '+token})
+              return json.load(urllib.request.urlopen(req,timeout=30))
+          dep='AKfycbxDPFnhGSME0A0JjlND6gCdBZPqERP3rV8oiM8lvxS8vwVOyQ4hIUgS3oHz2Kblbq_BfA'
+          version=get('/deployments/'+dep)['deploymentConfig']['versionNumber']
+          print('DEPLOYED_VERSION',version,flush=True)
+          files=get('/content?versionNumber='+str(version))['files']
+          funcs={}
+          for f in files:
+              if f['type']!='SERVER_JS':continue
+              src=f['source']
+              ms=list(re.finditer(r'function\s+(\w+)\s*\(([^)]*)\)\s*\{',src))
+              for i,m in enumerate(ms):
+                  body=src[m.end():ms[i+1].start() if i+1<len(ms) else len(src)]
+                  funcs[m[1]]=(f['name'],m[2],body)
+          targets=[n for n in funcs if re.search(r'createProject|projectCreate|init.*project|setup.*project|withLock|idempoten',n,re.I)]
+          for n in targets:
+              filename,args,body=funcs[n]
+              calls=re.findall(r'\b([A-Za-z_$][\w$]*_)\s*\(',body)
+              service=re.findall(r'\b(DriveApp|SpreadsheetApp|LockService|Sheets\.Spreadsheets|Utilities)\.(\w+)\s*\(',body)
+              methods=re.findall(r'\.(createFolder|createFile|makeCopy|insertSheet|deleteSheet|setValues|setValue|appendRow|setName|setNumberFormat|setFrozenRows|flush|waitLock|tryLock|moveTo|getFolderById|openById)\s*\(',body)
+              print('FUNCTION',filename,n,'ARGS',args,'CALLS',calls,'SERVICES',service,'METHODS',methods)
+          for n in list(dict.fromkeys(x for t in targets for x in re.findall(r'\b([A-Za-z_$][\w$]*_)\s*\(',funcs[t][2]) if x in funcs and x not in targets)):
+              filename,args,body=funcs[n]
+              print('DEPENDENCY',filename,n,'CALLS',re.findall(r'\b([A-Za-z_$][\w$]*_)\s*\(',body),'SERVICES',re.findall(r'\b(DriveApp|SpreadsheetApp|LockService|Sheets\.Spreadsheets)\.(\w+)\s*\(',body),'METHODS',re.findall(r'\.(createFolder|createFile|makeCopy|insertSheet|deleteSheet|setValues|setValue|appendRow|setName|setNumberFormat|setFrozenRows|flush|waitLock|tryLock|moveTo)\s*\(',body))
+          for n in targets:
+              body=funcs[n][2]
+              for m in re.finditer(r'\b(?:waitLock|tryLock)\s*\(\s*(\d+)\s*\)',body):print('LOCK_TIMEOUT_MS',n,m[1])
+          url='https://script.google.com/macros/s/'+dep+'/exec'
+          for action in ['ping','googleAuthStart']:
+              for i in range(2):
+                  st=time.monotonic()
+                  req=urllib.request.Request(url,data=json.dumps({'action':action,'mode':'redirect'}).encode(),headers={'Content-Type':'text/plain;charset=utf-8'})
+                  try:
+                      with urllib.request.urlopen(req,timeout=45) as res: v=json.load(res)
+                      print('READ_ONLY_TIMING',action,round(time.monotonic()-st,3),'ok',v.get('ok'),'code',v.get('error',{}).get('code'),flush=True)
+                  except Exception as e:print('READ_ONLY_TIMING_ERROR',action,type(e).__name__,round(time.monotonic()-st,3),flush=True)
+          PY
