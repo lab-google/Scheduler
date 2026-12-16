@@ -5,6 +5,7 @@
  *
  * 時區：Asia/Taipei
  * 每日 06:00：工商時報機器人、FRT 爬蟲、FR 爬蟲
+ * 每日 12:00：FRT 爬蟲
  * 每日 18:00：FRT 爬蟲、FR 爬蟲
  */
 
@@ -55,9 +56,27 @@ const PROJECTS = {
 };
 
 /**
- * 每日早上 06:00 定時觸發入口：工商時報機器人、FRT 爬蟲、FR 爬蟲
+ * 每日中午僅啟動 FRT。
  */
+function runNoonSchedule() {
+  return executeScheduleSlot_('12:00', [PROJECTS.FRT]);
+}
+
+function ensureNoonTrigger_() {
+  const existing = ScriptApp.getProjectTriggers().find(function (trigger) {
+    return trigger.getHandlerFunction() === 'runNoonSchedule';
+  });
+  return existing || ScriptApp.newTrigger('runNoonSchedule')
+    .timeBased().everyDays(1).atHour(12).nearMinute(0).inTimezone(TIMEZONE).create();
+}
+
 function runMorningSchedule() {
+  // Upgrade existing installs without reinstalling other projects' triggers.
+  try {
+    ensureNoonTrigger_();
+  } catch (err) {
+    console.error('中午觸發器檢查失敗', String(err));
+  }
   return executeScheduleSlot_('06:00', [PROJECTS.CTEE, PROJECTS.FRT, PROJECTS.FR]);
 }
 
@@ -72,7 +91,7 @@ function runEveningSchedule() {
  * 系統初始化與部署函式：
  * 1. 建立或確認 Google Sheet 執行紀錄試算表
  * 2. 設定預設告警通知信箱
- * 3. 清除舊有觸發器並建立唯一兩個每日 nearMinute(0) 定時觸發器
+ * 3. 清除舊有觸發器並建立三個每日 nearMinute(0) 定時觸發器
  * 4. 檢查指令碼屬性與系統狀態
  */
 function setupScheduler() {
@@ -160,7 +179,7 @@ function checkConfigurationStatus() {
 }
 
 /**
- * 重新安裝兩個每日定時觸發器（06:00 與 18:00，使用 nearMinute(0) 及 Asia/Taipei 時區）
+ * 重新安裝三個每日定時觸發器（06:00、12:00 與 18:00，使用 nearMinute(0) 及 Asia/Taipei 時區）
  */
 function installDailyTriggers_() {
   const existing = ScriptApp.getProjectTriggers();
@@ -186,10 +205,11 @@ function installDailyTriggers_() {
 
   const installed = [
     { handler: 'runMorningSchedule', hour: 6, triggerId: morningTrigger.getUniqueId() },
+    { handler: 'runNoonSchedule', hour: 12, triggerId: ensureNoonTrigger_().getUniqueId() },
     { handler: 'runEveningSchedule', hour: 18, triggerId: eveningTrigger.getUniqueId() }
   ];
 
-  console.log('已建立兩個每日定時觸發器（時區：' + TIMEZONE + '，nearMinute(0)）：' + JSON.stringify(installed));
+  console.log('已建立三個每日定時觸發器（時區：' + TIMEZONE + '，nearMinute(0)）：' + JSON.stringify(installed));
   return installed;
 }
 
@@ -301,7 +321,15 @@ function dispatchProjectForSlot_(project, slotLabel, scheduledEpochMs, actualTim
   const preRuns = fetchWorkflowRunsWithRetry_(project, token);
 
   // 1a. 檢查同一專案上一輪爬蟲／任務是否尚未完成
-  const activeRun = findActiveRun_(preRuns, project.branch);
+  // FRT allocates shared workers in its workflow. A previous slot may still
+  // be finishing DB16. Keep duplicate and retry checks for the current slot.
+  const currentSlotRuns = function (runs) {
+    if (project.key !== 'FRT') return runs;
+    return runs.filter(function (r) {
+      return r && Date.parse(r.created_at) >= scheduledEpochMs - 25 * 60000;
+    });
+  };
+  const activeRun = findActiveRun_(currentSlotRuns(preRuns), project.branch);
   if (activeRun) {
     const activeReason =
       '上一輪任務尚未完成（目前狀態：' +
@@ -358,7 +386,9 @@ function dispatchProjectForSlot_(project, slotLabel, scheduledEpochMs, actualTim
 
   const payload = JSON.stringify({
     ref: project.branch,
-    inputs: project.inputs,
+    inputs: project.key === 'FRT'
+      ? Object.assign({}, project.inputs, {slot: {'06:00':'morning','12:00':'noon','18:00':'evening'}[slotLabel.slice(-5)]})
+      : project.inputs,
     return_run_details: true
   });
 
@@ -405,7 +435,7 @@ function dispatchProjectForSlot_(project, slotLabel, scheduledEpochMs, actualTim
           };
         }
 
-        const nowActive = findActiveRun_(checkRuns, project.branch);
+        const nowActive = findActiveRun_(currentSlotRuns(checkRuns), project.branch);
         if (nowActive) {
           const activeId = String(nowActive.id);
           const nowActiveReason =
