@@ -56,6 +56,16 @@ jobs:
               print('CREATE_STRUCTURE',n,safe[:12000])
           code=next(f['source'] for f in files if f['name']=='Code')
           print('CREATE_DISPATCH', [l.strip()[:250] for l in code.splitlines() if 'adminCreateProject' in l])
+          for n in ['adminCreateProject_','createProjectStorage_','formatPlainTextColumns_','isPlainTextColumn_','withLock_','projectSummary_','summaryForProject_']:
+              if n not in funcs:continue
+              f,args,body=funcs[n]
+              # These named functions implement project setup; no account data is read.
+              # Refuse to print any embedded long opaque token or URL.
+              if re.search(r'[A-Za-z0-9_-]{45,}|https?://',body): 
+                  print('SOURCE_SKIPPED',n);continue
+              print('SOURCE_BEGIN',n)
+              print(body)
+              print('SOURCE_END',n)
           url='https://script.google.com/macros/s/'+dep+'/exec'
           for action in ['ping','googleAuthStart']:
               for i in range(2):
