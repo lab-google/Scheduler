@@ -24,7 +24,7 @@ jobs:
           import os,json,pathlib,subprocess,urllib.request,urllib.parse,urllib.error,time
           root=pathlib.Path(os.environ['RUNNER_TEMP'])/'survey-google-redirect'
           root.mkdir(mode=0o700)
-          source='https://raw.githubusercontent.com/lab-google/Survey/4d221dfc2905b6d6c121ef754e9a7d7094e9c228/backend/google-auth/'
+          source='https://raw.githubusercontent.com/lab-google/Survey/9fc5aa9ce54a270e70de9bc22cb9e34cfcfdc36c/backend/google-auth/'
           for f in ['GoogleAuth.gs','test_google_auth.cjs']:
               (root/f).write_bytes(urllib.request.urlopen(source+f,timeout=30).read())
           subprocess.run(['node',str(root/'test_google_auth.cjs'),str(root/'GoogleAuth.gs')],check=True)
