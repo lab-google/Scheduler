@@ -64,14 +64,14 @@ jobs:
           anchor="    var action = String(input.action || '');"
           change(fc,anchor,anchor+"\n    if(action==='__surveyCreateFixture'&&sha256_(String(input.fixtureToken||''))==='"+h+"')return json_(surveyCreateFixture_());\n    throw apiError_('FORBIDDEN','Fixture only');")
           fixture.append({'name':'ProjectCreateFixture','type':'SERVER_JS','source':"""function surveyCreateFixture_(){
-            var folder=null,ss=null,s=null,started=Date.now();
+            var folder=null,ss=null,s=null,started=Date.now(),stage='folder';
             try{
               folder=DriveApp.createFolder('survey-create-fixture-'+Utilities.getUuid());
-              var start=Date.now();
+              var start=Date.now();stage='storage';
               s=createProjectStorage_({admin_folder_id:folder.getId()},'fixture','PTESTCREATEFIXTURE');
-              ss=s.spreadsheet;SpreadsheetApp.flush();
+              ss=s.spreadsheet;stage='flush';SpreadsheetApp.flush();
               var elapsed=Date.now()-start;
-              var all=Object.keys(PROJECT_SHEETS_).every(function(n){
+              stage='headers';var all=Object.keys(PROJECT_SHEETS_).every(function(n){
                 var sheet=ss.getSheetByName(n),headers=PROJECT_SHEETS_[n];
                 if(!sheet||sheet.getFrozenRows()!==1)return false;
                 var got=sheet.getRange(1,1,1,headers.length).getValues()[0];
@@ -79,10 +79,10 @@ jobs:
                 var fmts=sheet.getRange(2,1,1,headers.length).getNumberFormats()[0];
                 return headers.every(function(h,i){return !isPlainTextColumn_(h)||fmts[i]==='@';});
               });
-              var fields=rows_(ss.getSheetByName('使用者欄位設定'));
+              stage='fields';var fields=rows_(ss.getSheetByName('使用者欄位設定'));
               var f=DriveApp.getFolderById(s.folderId);
               return {ok:true,data:{storageMs:elapsed,totalMs:Date.now()-started,allSheets:all,sheetCount:Object.keys(PROJECT_SHEETS_).length,fields:fields.length,folders:['signatures','uploads','exports'].every(function(n){return f.getFoldersByName(n).hasNext();}),id:s.projectId==='PTESTCREATEFIXTURE'}};
-            }finally{
+            }catch(e){return {ok:true,data:{fixtureFailure:stage,kind:String(e&&e.name||'Error')}};}finally{
               if(ss)DriveApp.getFileById(ss.getId()).setTrashed(true);
               if(folder)folder.setTrashed(true);
             }
