@@ -84,7 +84,28 @@ function runMorningSchedule() {
  * 每日下午 18:00 定時觸發入口：FRT 爬蟲、FR 爬蟲
  */
 function runEveningSchedule() {
+  try {
+    repairNoonTrigger();
+  } catch (err) {
+    console.error('中午觸發器檢查失敗', String(err));
+  }
   return executeScheduleSlot_('18:00', [PROJECTS.FRT, PROJECTS.FR]);
+}
+
+/** Install only the missing noon trigger; never delete or change other triggers. */
+function repairNoonTrigger() {
+  const trigger = ensureNoonTrigger_();
+  return { installed: true, handler: trigger.getHandlerFunction() };
+}
+
+/** One-time repair and current-day catch-up when noon was missed. */
+function repairAndCatchUpNoon() {
+  const repaired = repairNoonTrigger();
+  const now = Utilities.formatDate(new Date(), TIMEZONE, 'HH:mm');
+  if (now >= '12:00' && now < '15:00') {
+    repaired.catchUp = runNoonSchedule();
+  }
+  return repaired;
 }
 
 /**
@@ -348,8 +369,18 @@ function dispatchProjectForSlot_(project, slotLabel, scheduledEpochMs, actualTim
   }
 
   // 1b. 若處於實際定時排程視窗（±30 分鐘內），額外比對 GitHub 是否已有該時段 workflow_dispatch 紀錄
-  if (!isNaN(scheduledEpochMs) && Math.abs(Date.now() - scheduledEpochMs) <= 30 * 60 * 1000) {
-    const windowRun = findSlotWindowDispatchRun_(preRuns, project.branch, scheduledEpochMs);
+  if (!isNaN(scheduledEpochMs) && (Math.abs(Date.now() - scheduledEpochMs) <= 30 * 60 * 1000 || project.key === 'FRT')) {
+    const windowRun = project.key === 'FRT'
+      ? preRuns.find(function (r) {
+          const when = Date.parse(r.created_at);
+          const label = {'06:00':'早上一般店家','12:00':'中午大型店家','18:00':'晚間一般店家'}[slotLabel.slice(-5)];
+          const title = r.display_title || '';
+          return r.head_branch === project.branch && r.event === 'workflow_dispatch'
+            && when >= scheduledEpochMs - 25 * 60000 && when < scheduledEpochMs + 3 * 3600000
+            && (title.indexOf('｜' + label + '｜') !== -1 ||
+                (title.indexOf('資料爬取與更新') !== -1 && !/早上一般店家|中午大型店家|晚間一般店家/.test(title)));
+        })
+      : findSlotWindowDispatchRun_(preRuns, project.branch, scheduledEpochMs);
     if (windowRun) {
       const windowRunId = String(windowRun.id);
       saveLastDispatchSlot_(props, slotPropKey, slotLabel, windowRunId, actualTimeStr);

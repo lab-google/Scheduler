@@ -80,6 +80,7 @@ def equivalent(a, b):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--apply", action="store_true", help="Apply changes; default only compares.")
+    parser.add_argument("--repair-noon", action="store_true", help="Install missing noon trigger and catch up when an API executable is available.")
     args = parser.parse_args()
     script_id = os.environ.get("GAS_SCRIPT_ID", "").strip()
     if not script_id:
@@ -92,6 +93,8 @@ def main():
     print(f"找到現行排程器檔案：{target}；保留其他 {len(original)-1} 個檔案（含 manifest）")
     if not changed:
         print("GAS 與 GitHub 排程器原始碼一致，無須更新")
+        if args.repair_noon and args.apply:
+            repair_noon(script_id, headers)
         return
     if not args.apply:
         print("發現程式碼差異；本次唯讀檢查，不寫入 GAS")
@@ -103,7 +106,31 @@ def main():
     actual = project_files(request_json(url, headers=headers))
     if not equivalent(updated, actual):
         raise RuntimeError("部署後回讀不一致；請確認 GAS 狀態，不會自動覆寫第二次")
-    print("GAS 更新成功，已回讀確認所有檔案一致；未執行排程函式或重建觸發器")
+    print("GAS 更新成功，已回讀確認所有檔案一致")
+    if args.repair_noon:
+        repair_noon(script_id, headers)
+
+
+def repair_noon(script_id, headers):
+    # Execution API requires an existing API executable deployment and OAuth
+    # grants. Do not create public deployments or alter authorization scopes.
+    url = "https://script.googleapis.com/v1/scripts/" + quote(script_id, safe="") + ":run"
+    body = json.dumps({"function": "repairAndCatchUpNoon", "devMode": True}).encode()
+    try:
+        result = request_json(url, method="POST", data=body, headers=headers)
+    except RuntimeError as error:
+        print("::warning::無法透過執行 API 立即安裝中午觸發器：" + str(error))
+        print("既有早晚觸發器執行時將檢查並補建中午觸發器")
+        return
+    if result.get("error") or not result.get("done"):
+        print("::warning::GAS 執行 API 未確認完成；中午觸發器尚未驗證")
+        return
+    value = result.get("response", {}).get("result", {})
+    if not isinstance(value, dict) or value.get("installed") is not True:
+        print("::warning::GAS 未回傳已安裝觸發器的證據")
+        return
+    print("GAS 中午觸發器已實際安裝或確認存在")
+    print("GAS 本日補發結果：" + json.dumps(value.get("catchUp", {}), ensure_ascii=False))
 
 if __name__ == "__main__":
     try:

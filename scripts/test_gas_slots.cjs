@@ -38,6 +38,12 @@ assert.equal(context.runMorningSchedule(), '06:00 CTEE,FRT,FR');
 assert.equal(triggers.length, 1);
 assert.equal(context.runNoonSchedule(), '12:00 FRT');
 assert.equal(context.runEveningSchedule(), '18:00 FRT,FR');
+assert.equal(triggers.length, 1);
+assert.equal(context.repairNoonTrigger().installed, true);
+assert.equal(triggers.length, 1);
+triggers.splice(0);
+assert.equal(context.runEveningSchedule(), '18:00 FRT,FR');
+assert.equal(triggers.length, 1);
 context.safeAppendLogRow_ = () => {};
 context.fetchWorkflowRunsWithRetry_ = () => [
   {head_branch:'main', status:'in_progress', event:'workflow_dispatch', created_at:'2026-12-15T10:00:00Z'}

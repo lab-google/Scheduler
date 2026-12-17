@@ -31,6 +31,7 @@ jobs:
         run: |
           node --check < gas/Code.gs
           python3 -m py_compile scripts/deploy_gas.py
+          node scripts/test_gas_slots.cjs
       - name: 更新或檢查 GAS
         if: github.ref == 'refs/heads/main'
         env:
@@ -50,7 +51,7 @@ jobs:
             exit 0
           fi
           if [ "$APPLY" = "true" ]; then
-            python3 scripts/deploy_gas.py --apply
+            python3 scripts/deploy_gas.py --apply --repair-noon
           else
             python3 scripts/deploy_gas.py
           fi
