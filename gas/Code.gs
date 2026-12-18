@@ -6,7 +6,7 @@
  * 時區：Asia/Taipei
  * 每日 06:00：工商時報機器人、FRT 爬蟲、FR 爬蟲
  * 每日 12:00：FRT 爬蟲
- * 每日 18:00：FRT 爬蟲、FR 爬蟲
+ * 每日 17:30：FRT 爬蟲、FR 爬蟲
  */
 
 const TIMEZONE = 'Asia/Taipei';
@@ -81,7 +81,7 @@ function runMorningSchedule() {
 }
 
 /**
- * 每日下午 18:00 定時觸發入口：FRT 爬蟲、FR 爬蟲
+ * 每日下午 17:30 定時觸發入口：FRT 爬蟲、FR 爬蟲
  */
 function runEveningSchedule() {
   try {
@@ -89,7 +89,7 @@ function runEveningSchedule() {
   } catch (err) {
     console.error('中午觸發器檢查失敗', String(err));
   }
-  return executeScheduleSlot_('18:00', [PROJECTS.FRT, PROJECTS.FR]);
+  return executeScheduleSlot_('17:30', [PROJECTS.FRT, PROJECTS.FR]);
 }
 
 /** Install only the missing noon trigger; never delete or change other triggers. */
@@ -200,7 +200,7 @@ function checkConfigurationStatus() {
 }
 
 /**
- * 重新安裝三個每日定時觸發器（06:00、12:00 與 18:00，使用 nearMinute(0) 及 Asia/Taipei 時區）
+ * 重新安裝三個每日定時觸發器（06:00、12:00 與 17:30，Asia/Taipei 時區）
  */
 function installDailyTriggers_() {
   const existing = ScriptApp.getProjectTriggers();
@@ -219,18 +219,18 @@ function installDailyTriggers_() {
   const eveningTrigger = ScriptApp.newTrigger('runEveningSchedule')
     .timeBased()
     .everyDays(1)
-    .atHour(18)
-    .nearMinute(0)
+    .atHour(17)
+    .nearMinute(30)
     .inTimezone(TIMEZONE)
     .create();
 
   const installed = [
-    { handler: 'runMorningSchedule', hour: 6, triggerId: morningTrigger.getUniqueId() },
-    { handler: 'runNoonSchedule', hour: 12, triggerId: ensureNoonTrigger_().getUniqueId() },
-    { handler: 'runEveningSchedule', hour: 18, triggerId: eveningTrigger.getUniqueId() }
+    { handler: 'runMorningSchedule', hour: 6, minute: 0, triggerId: morningTrigger.getUniqueId() },
+    { handler: 'runNoonSchedule', hour: 12, minute: 0, triggerId: ensureNoonTrigger_().getUniqueId() },
+    { handler: 'runEveningSchedule', hour: 17, minute: 30, triggerId: eveningTrigger.getUniqueId() }
   ];
 
-  console.log('已建立三個每日定時觸發器（時區：' + TIMEZONE + '，nearMinute(0)）：' + JSON.stringify(installed));
+  console.log('已建立三個每日定時觸發器（時區：' + TIMEZONE + '，06:00 / 12:00 / 17:30）：' + JSON.stringify(installed));
   return installed;
 }
 
@@ -373,7 +373,7 @@ function dispatchProjectForSlot_(project, slotLabel, scheduledEpochMs, actualTim
     const windowRun = project.key === 'FRT'
       ? preRuns.find(function (r) {
           const when = Date.parse(r.created_at);
-          const label = {'06:00':'早上一般店家','12:00':'中午大型店家','18:00':'晚間一般店家'}[slotLabel.slice(-5)];
+          const label = {'06:00':'早上一般店家','12:00':'中午大型店家','17:30':'晚間一般店家'}[slotLabel.slice(-5)];
           const title = r.display_title || '';
           return r.head_branch === project.branch && r.event === 'workflow_dispatch'
             && when >= scheduledEpochMs - 25 * 60000 && when < scheduledEpochMs + 3 * 3600000
@@ -418,7 +418,7 @@ function dispatchProjectForSlot_(project, slotLabel, scheduledEpochMs, actualTim
   const payload = JSON.stringify({
     ref: project.branch,
     inputs: project.key === 'FRT'
-      ? Object.assign({}, project.inputs, {slot: {'06:00':'morning','12:00':'noon','18:00':'evening'}[slotLabel.slice(-5)]})
+      ? Object.assign({}, project.inputs, {slot: {'06:00':'morning','12:00':'noon','17:30':'evening'}[slotLabel.slice(-5)]})
       : project.inputs,
     return_run_details: true
   });

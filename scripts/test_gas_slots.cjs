@@ -37,18 +37,18 @@ assert.equal(context.runMorningSchedule(), '06:00 CTEE,FRT,FR');
 assert.equal(context.runMorningSchedule(), '06:00 CTEE,FRT,FR');
 assert.equal(triggers.length, 1);
 assert.equal(context.runNoonSchedule(), '12:00 FRT');
-assert.equal(context.runEveningSchedule(), '18:00 FRT,FR');
+assert.equal(context.runEveningSchedule(), '17:30 FRT,FR');
 assert.equal(triggers.length, 1);
 assert.equal(context.repairNoonTrigger().installed, true);
 assert.equal(triggers.length, 1);
 triggers.splice(0);
-assert.equal(context.runEveningSchedule(), '18:00 FRT,FR');
+assert.equal(context.runEveningSchedule(), '17:30 FRT,FR');
 assert.equal(triggers.length, 1);
 context.safeAppendLogRow_ = () => {};
 context.fetchWorkflowRunsWithRetry_ = () => [
   {head_branch:'main', status:'in_progress', event:'workflow_dispatch', created_at:'2026-12-15T10:00:00Z'}
 ];
-for (const [time, slot] of [['06:00','morning'],['12:00','noon'],['18:00','evening']]) {
+for (const [time, slot] of [['06:00','morning'],['12:00','noon'],['17:30','evening']]) {
   const when = '2026-12-16 ' + time;
   const project = vm.runInContext('PROJECTS.FRT', context);
   context.dispatchProjectForSlot_(project, when, Date.parse(when.replace(' ','T') + ':00+08:00'), when);
