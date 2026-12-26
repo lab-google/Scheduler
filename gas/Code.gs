@@ -4,9 +4,9 @@
  * 以 GitHub REST API workflow_dispatch 取代 GitHub Actions 原生 CRON 排程。
  *
  * 時區：Asia/Taipei
- * 每日 06:00：工商時報機器人、FRT 爬蟲、FR 爬蟲
+ * 每日 06:00：工商時報機器人、FRT 爬蟲
  * 每日 12:00：FRT 爬蟲
- * 每日 17:30：FRT 爬蟲、FR 爬蟲
+ * 每日 17:30：FRT 爬蟲
  */
 
 const TIMEZONE = 'Asia/Taipei';
@@ -42,16 +42,6 @@ const PROJECTS = {
     workflow: 'crawl.yml',
     inputs: { mode: 'crawl' },
     tokenProp: PROP_KEYS.TOKEN_FAFAGOBACK
-  },
-  FR: {
-    key: 'FR',
-    name: 'FR',
-    owner: 'fafagoback',
-    repo: 'FoodRadar',
-    branch: 'main',
-    workflow: 'crawl.yml',
-    inputs: { mode: 'crawl' },
-    tokenProp: PROP_KEYS.TOKEN_FAFAGOBACK
   }
 };
 
@@ -77,11 +67,11 @@ function runMorningSchedule() {
   } catch (err) {
     console.error('中午觸發器檢查失敗', String(err));
   }
-  return executeScheduleSlot_('06:00', [PROJECTS.CTEE, PROJECTS.FRT, PROJECTS.FR]);
+  return executeScheduleSlot_('06:00', [PROJECTS.CTEE, PROJECTS.FRT]);
 }
 
 /**
- * 每日下午 17:30 定時觸發入口：FRT 爬蟲、FR 爬蟲
+ * 每日下午 17:30 定時觸發入口：FRT 爬蟲
  */
 function runEveningSchedule() {
   try {
@@ -89,7 +79,7 @@ function runEveningSchedule() {
   } catch (err) {
     console.error('中午觸發器檢查失敗', String(err));
   }
-  return executeScheduleSlot_('17:30', [PROJECTS.FRT, PROJECTS.FR]);
+  return executeScheduleSlot_('17:30', [PROJECTS.FRT]);
 }
 
 /** Install only the missing noon trigger; never delete or change other triggers. */
@@ -153,7 +143,7 @@ function checkConfigurationStatus() {
   });
 
   const tokenChecks = {};
-  [PROJECTS.CTEE, PROJECTS.FRT, PROJECTS.FR].forEach(function (project) {
+  [PROJECTS.CTEE, PROJECTS.FRT].forEach(function (project) {
     const token = (props.getProperty(project.tokenProp) || '').trim();
     if (!token) {
       tokenChecks[project.name] = '尚未設定指令碼屬性 ' + project.tokenProp;

@@ -32,17 +32,18 @@ const context = vm.createContext({
   }}
 });
 vm.runInContext(source, context);
+assert.equal(vm.runInContext('PROJECTS.FR', context), undefined);
 context.executeScheduleSlot_ = (time, projects) => time + ' ' + projects.map(p => p.key).join();
-assert.equal(context.runMorningSchedule(), '06:00 CTEE,FRT,FR');
-assert.equal(context.runMorningSchedule(), '06:00 CTEE,FRT,FR');
+assert.equal(context.runMorningSchedule(), '06:00 CTEE,FRT');
+assert.equal(context.runMorningSchedule(), '06:00 CTEE,FRT');
 assert.equal(triggers.length, 1);
 assert.equal(context.runNoonSchedule(), '12:00 FRT');
-assert.equal(context.runEveningSchedule(), '17:30 FRT,FR');
+assert.equal(context.runEveningSchedule(), '17:30 FRT');
 assert.equal(triggers.length, 1);
 assert.equal(context.repairNoonTrigger().installed, true);
 assert.equal(triggers.length, 1);
 triggers.splice(0);
-assert.equal(context.runEveningSchedule(), '17:30 FRT,FR');
+assert.equal(context.runEveningSchedule(), '17:30 FRT');
 assert.equal(triggers.length, 1);
 context.safeAppendLogRow_ = () => {};
 context.fetchWorkflowRunsWithRetry_ = () => [
