@@ -123,8 +123,18 @@ def repair_noon(script_id, headers):
         print("既有早晚觸發器執行時將檢查並更新中午觸發器")
         return
     if result.get("error"):
-        code = result["error"].get("code")
-        print(f"::warning::GAS 執行 API 回報錯誤（代碼 {code if isinstance(code, int) else '未知'}）；中午觸發器尚未驗證")
+        error = result["error"]
+        code = error.get("code")
+        # Classify known errors without logging Google response text or stack contents.
+        details = [error.get("message", "")] + [detail.get("errorMessage", "") for detail in error.get("details", [])]
+        message = " ".join(details).lower()
+        if any(term in message for term in ("permission", "authoriz", "scope", "access denied", "授權", "權限")):
+            reason = "執行帳號或 OAuth 授權不足"
+        elif any(term in message for term in ("not found", "not deployed", "deployment", "找不到")):
+            reason = "找不到可執行的部署或函式"
+        else:
+            reason = "執行函式失敗"
+        print(f"::warning::GAS 執行 API 回報錯誤（代碼 {code if isinstance(code, int) else '未知'}）：{reason}；中午觸發器尚未驗證")
         return
     if not result.get("done"):
         print("::warning::GAS 執行 API 未回報完成；中午觸發器尚未驗證")
