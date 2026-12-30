@@ -122,8 +122,12 @@ def repair_noon(script_id, headers):
         print("::warning::無法透過執行 API 立即安裝中午觸發器：" + str(error))
         print("既有早晚觸發器執行時將檢查並更新中午觸發器")
         return
-    if result.get("error") or not result.get("done"):
-        print("::warning::GAS 執行 API 未確認完成；中午觸發器尚未驗證")
+    if result.get("error"):
+        code = result["error"].get("code")
+        print(f"::warning::GAS 執行 API 回報錯誤（代碼 {code if isinstance(code, int) else '未知'}）；中午觸發器尚未驗證")
+        return
+    if not result.get("done"):
+        print("::warning::GAS 執行 API 未回報完成；中午觸發器尚未驗證")
         return
     value = result.get("response", {}).get("result", {})
     if not isinstance(value, dict) or value.get("installed") is not True or not value.get("time") or not value.get("timezone"):

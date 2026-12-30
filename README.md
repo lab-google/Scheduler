@@ -38,6 +38,4 @@ Script ID 已設定在 workflow（為專案識別碼，不是授權密鑰）。�
 
 在 GitHub 更新排程程式，由部署流程同步至既有 GAS 專案的 HEAD。部署會嘗試呼叫 `repairNoonTrigger`，由該函式確認或更換 FRT 中午觸發器。如果 Apps Script 執行 API 無法呼叫，原觸發器擁有者的早上或傍晚排程執行時會自動更新，也可以用該帳號在 GAS 編輯器直接執行 `repairNoonTrigger`。此操作只更新該帳號的中午觸發器，並不補發 FRT。GAS 的 `nearMinute(30)` 目標為 11:30，實際執行可能在前後 15 分鐘內。若未來新增 Google OAuth scope、修改入口或調整其他排程時段，需檢查授權及對應觸發器。
 
-目前狀態：原始碼已匯入，正式 GAS 尚待首次 OAuth 授權及部署回讀驗證。
-
 官方文件：[Apps Script API 授權](https://developers.google.com/apps-script/api/how-tos/enable)｜[更新專案內容](https://developers.google.com/apps-script/api/reference/rest/v1/projects/updateContent)
