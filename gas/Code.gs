@@ -5,11 +5,12 @@
  *
  * 時區：Asia/Taipei
  * 每日 06:00：工商時報機器人、FRT 爬蟲
- * 每日 12:00：FRT 爬蟲
+ * 每日 11:30：FRT 爬蟲
  * 每日 17:30：FRT 爬蟲
  */
 
 const TIMEZONE = 'Asia/Taipei';
+const NOON_SLOT_TIME = '11:30';
 const LOG_SPREADSHEET_TITLE = '中央排程器執行紀錄';
 const LOG_SHEET_NAME = '執行紀錄';
 const MAX_DISPATCH_ATTEMPTS = 3;
@@ -49,15 +50,43 @@ const PROJECTS = {
  * 每日中午僅啟動 FRT。
  */
 function runNoonSchedule() {
-  return executeScheduleSlot_('12:00', [PROJECTS.FRT]);
+  return executeScheduleSlot_(NOON_SLOT_TIME, [PROJECTS.FRT]);
 }
 
 function ensureNoonTrigger_() {
-  const existing = ScriptApp.getProjectTriggers().find(function (trigger) {
-    return trigger.getHandlerFunction() === 'runNoonSchedule';
-  });
-  return existing || ScriptApp.newTrigger('runNoonSchedule')
-    .timeBased().everyDays(1).atHour(12).nearMinute(0).inTimezone(TIMEZONE).create();
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    // Installable triggers are visible only to their creator. Track the ID per user.
+    const props = PropertiesService.getUserProperties();
+    const key = 'NOON_TRIGGER_' + TIMEZONE + '_' + NOON_SLOT_TIME;
+    const installedId = props.getProperty(key);
+    const existing = ScriptApp.getProjectTriggers().filter(function (trigger) {
+      return trigger.getHandlerFunction() === 'runNoonSchedule' &&
+        trigger.getEventType() === ScriptApp.EventType.CLOCK;
+    });
+    let current = existing.find(function (trigger) {
+      return trigger.getUniqueId() === installedId;
+    });
+    if (!current) {
+      const [hour, minute] = NOON_SLOT_TIME.split(':').map(Number);
+      current = ScriptApp.newTrigger('runNoonSchedule')
+        .timeBased().everyDays(1).atHour(hour).nearMinute(minute).inTimezone(TIMEZONE).create();
+      try {
+        props.setProperty(key, current.getUniqueId());
+      } catch (err) {
+        ScriptApp.deleteTrigger(current);
+        throw err;
+      }
+      console.log('已建立 FRT 中午定時觸發器（' + TIMEZONE + ' ' + NOON_SLOT_TIME + '）');
+    }
+    existing.forEach(function (trigger) {
+      if (trigger.getUniqueId() !== current.getUniqueId()) ScriptApp.deleteTrigger(trigger);
+    });
+    return current;
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function runMorningSchedule() {
@@ -82,17 +111,17 @@ function runEveningSchedule() {
   return executeScheduleSlot_('17:30', [PROJECTS.FRT]);
 }
 
-/** Install only the missing noon trigger; never delete or change other triggers. */
+/** Install or replace the FRT noon trigger for the current owner. */
 function repairNoonTrigger() {
   const trigger = ensureNoonTrigger_();
-  return { installed: true, handler: trigger.getHandlerFunction() };
+  return { installed: true, handler: trigger.getHandlerFunction(), time: NOON_SLOT_TIME, timezone: TIMEZONE };
 }
 
 /** One-time repair and current-day catch-up when noon was missed. */
 function repairAndCatchUpNoon() {
   const repaired = repairNoonTrigger();
   const now = Utilities.formatDate(new Date(), TIMEZONE, 'HH:mm');
-  if (now >= '12:00' && now < '15:00') {
+  if (now >= NOON_SLOT_TIME && now < '14:30') {
     repaired.catchUp = runNoonSchedule();
   }
   return repaired;
@@ -102,7 +131,7 @@ function repairAndCatchUpNoon() {
  * 系統初始化與部署函式：
  * 1. 建立或確認 Google Sheet 執行紀錄試算表
  * 2. 設定預設告警通知信箱
- * 3. 清除舊有觸發器並建立三個每日 nearMinute(0) 定時觸發器
+ * 3. 清除舊有觸發器並建立三個每日定時觸發器
  * 4. 檢查指令碼屬性與系統狀態
  */
 function setupScheduler() {
@@ -190,7 +219,7 @@ function checkConfigurationStatus() {
 }
 
 /**
- * 重新安裝三個每日定時觸發器（06:00、12:00 與 17:30，Asia/Taipei 時區）
+ * 重新安裝三個每日定時觸發器（06:00、11:30 與 17:30，Asia/Taipei 時區）
  */
 function installDailyTriggers_() {
   const existing = ScriptApp.getProjectTriggers();
@@ -216,11 +245,11 @@ function installDailyTriggers_() {
 
   const installed = [
     { handler: 'runMorningSchedule', hour: 6, minute: 0, triggerId: morningTrigger.getUniqueId() },
-    { handler: 'runNoonSchedule', hour: 12, minute: 0, triggerId: ensureNoonTrigger_().getUniqueId() },
+    { handler: 'runNoonSchedule', hour: 11, minute: 30, triggerId: ensureNoonTrigger_().getUniqueId() },
     { handler: 'runEveningSchedule', hour: 17, minute: 30, triggerId: eveningTrigger.getUniqueId() }
   ];
 
-  console.log('已建立三個每日定時觸發器（時區：' + TIMEZONE + '，06:00 / 12:00 / 17:30）：' + JSON.stringify(installed));
+  console.log('已建立三個每日定時觸發器（時區：' + TIMEZONE + '，06:00 / ' + NOON_SLOT_TIME + ' / 17:30）：' + JSON.stringify(installed));
   return installed;
 }
 
@@ -363,7 +392,7 @@ function dispatchProjectForSlot_(project, slotLabel, scheduledEpochMs, actualTim
     const windowRun = project.key === 'FRT'
       ? preRuns.find(function (r) {
           const when = Date.parse(r.created_at);
-          const label = {'06:00':'早上一般店家','12:00':'中午大型店家','17:30':'晚間一般店家'}[slotLabel.slice(-5)];
+          const label = {'06:00':'早上一般店家',[NOON_SLOT_TIME]:'中午大型店家','17:30':'晚間一般店家'}[slotLabel.slice(-5)];
           const title = r.display_title || '';
           return r.head_branch === project.branch && r.event === 'workflow_dispatch'
             && when >= scheduledEpochMs - 25 * 60000 && when < scheduledEpochMs + 3 * 3600000
@@ -408,7 +437,7 @@ function dispatchProjectForSlot_(project, slotLabel, scheduledEpochMs, actualTim
   const payload = JSON.stringify({
     ref: project.branch,
     inputs: project.key === 'FRT'
-      ? Object.assign({}, project.inputs, {slot: {'06:00':'morning','12:00':'noon','17:30':'evening'}[slotLabel.slice(-5)]})
+      ? Object.assign({}, project.inputs, {slot: {'06:00':'morning',[NOON_SLOT_TIME]:'noon','17:30':'evening'}[slotLabel.slice(-5)]})
       : project.inputs,
     return_run_details: true
   });

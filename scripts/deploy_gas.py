@@ -80,7 +80,7 @@ def equivalent(a, b):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--apply", action="store_true", help="Apply changes; default only compares.")
-    parser.add_argument("--repair-noon", action="store_true", help="Install missing noon trigger and catch up when an API executable is available.")
+    parser.add_argument("--repair-noon", action="store_true", help="Update the noon trigger when an API executable is available.")
     args = parser.parse_args()
     script_id = os.environ.get("GAS_SCRIPT_ID", "").strip()
     if not script_id:
@@ -115,22 +115,21 @@ def repair_noon(script_id, headers):
     # Execution API requires an existing API executable deployment and OAuth
     # grants. Do not create public deployments or alter authorization scopes.
     url = "https://script.googleapis.com/v1/scripts/" + quote(script_id, safe="") + ":run"
-    body = json.dumps({"function": "repairAndCatchUpNoon", "devMode": True}).encode()
+    body = json.dumps({"function": "repairNoonTrigger", "devMode": True}).encode()
     try:
         result = request_json(url, method="POST", data=body, headers=headers)
     except RuntimeError as error:
         print("::warning::無法透過執行 API 立即安裝中午觸發器：" + str(error))
-        print("既有早晚觸發器執行時將檢查並補建中午觸發器")
+        print("既有早晚觸發器執行時將檢查並更新中午觸發器")
         return
     if result.get("error") or not result.get("done"):
         print("::warning::GAS 執行 API 未確認完成；中午觸發器尚未驗證")
         return
     value = result.get("response", {}).get("result", {})
-    if not isinstance(value, dict) or value.get("installed") is not True:
+    if not isinstance(value, dict) or value.get("installed") is not True or not value.get("time") or not value.get("timezone"):
         print("::warning::GAS 未回傳已安裝觸發器的證據")
         return
-    print("GAS 中午觸發器已實際安裝或確認存在")
-    print("GAS 本日補發結果：" + json.dumps(value.get("catchUp", {}), ensure_ascii=False))
+    print(f"GAS 中午觸發器已確認：{value['time']} {value['timezone']}")
 
 if __name__ == "__main__":
     try:

@@ -7,7 +7,7 @@ GitHub 是原始碼管理端，Google Apps Script（GAS）是正式排程執行�
 | 時段 | 工商時報 | FRT |
 |---|---|---|
 | 06:00 | 啟動 | 啟動 |
-| 12:00 | — | 啟動 |
+| 11:30 | — | 啟動 |
 | 17:30 | — | 啟動 |
 
 FR（FoodRadar 台北內測版）已停止全部自動排程，FRT 維持原有三個時段。
@@ -36,7 +36,7 @@ Script ID 已設定在 workflow（為專案識別碼，不是授權密鑰）。�
 
 ## 日常維護
 
-只在 GitHub 更新排程程式，不要同時修改 GAS 編輯器。部署不重新執行 setupScheduler、不刪除或新增觸發器、不修改原有 Script Properties、不啟動 FR/FRT/工商時報，也不需要新建 GAS 專案。現行 manifest 不由 GitHub 管理，保持原狀；若未來新增 Google OAuth scope、修改入口或改排程時段，需要另行檢查授權及重新設定觸發器。回退程式可將 main 還原到以前的程式版本再同步。Google API 寫入的是 HEAD，既有時間觸發器使用 HEAD 程式。
+在 GitHub 更新排程程式，由部署流程同步至既有 GAS 專案的 HEAD。部署會嘗試呼叫 `repairNoonTrigger`，由該函式確認或更換 FRT 中午觸發器。如果 Apps Script 執行 API 無法呼叫，原觸發器擁有者的早上或傍晚排程執行時會自動更新，也可以用該帳號在 GAS 編輯器直接執行 `repairNoonTrigger`。此操作只更新該帳號的中午觸發器，並不補發 FRT。GAS 的 `nearMinute(30)` 目標為 11:30，實際執行可能在前後 15 分鐘內。若未來新增 Google OAuth scope、修改入口或調整其他排程時段，需檢查授權及對應觸發器。
 
 目前狀態：原始碼已匯入，正式 GAS 尚待首次 OAuth 授權及部署回讀驗證。
 
