@@ -112,6 +112,17 @@ def main():
 
 
 def repair_noon(script_id, headers):
+    # Check only this project's scheduler activity. Never log user data or API bodies.
+    query = urlencode({"scriptId": script_id, "pageSize": 50})
+    try:
+        rows = request_json("https://script.googleapis.com/v1/processes:listScriptProcesses?" + query,
+                            headers=headers).get("processes", [])
+        for handler in ("runMorningSchedule", "runNoonSchedule", "runEveningSchedule"):
+            times = [r.get("startTime", "") for r in rows if r.get("functionName") == handler
+                     and r.get("processType") == "TIME_DRIVEN"]
+            print(handler, "latest clock execution (UTC):", max(times, default="none in last 50"))
+    except RuntimeError as exc:
+        print("無法讀取此專案的觸發歷史", exc)
     # Execution API requires an existing API executable deployment and OAuth
     # grants. Do not create public deployments or alter authorization scopes.
     url = "https://script.googleapis.com/v1/scripts/" + quote(script_id, safe="") + ":run"
@@ -119,31 +130,30 @@ def repair_noon(script_id, headers):
     try:
         result = request_json(url, method="POST", data=body, headers=headers)
     except RuntimeError as error:
-        print("::warning::無法透過執行 API 立即安裝中午觸發器：" + str(error))
-        print("既有早晚觸發器執行時將檢查並更新中午觸發器")
-        return
+        raise RuntimeError("無法安裝中午觸發器：" + str(error)) from None
     if result.get("error"):
         error = result["error"]
         code = error.get("code")
         # Classify known errors without logging Google response text or stack contents.
         details = [error.get("message", "")] + [detail.get("errorMessage", "") for detail in error.get("details", [])]
         message = " ".join(details).lower()
-        if any(term in message for term in ("permission", "authoriz", "scope", "access denied", "授權", "權限")):
+        if "invalid argument" in message or "invalid_argument" in message:
+            reason = "Google 拒絕執行參數"
+        elif "executable" in message or "api executable" in message:
+            reason = "API executable 部署無法使用"
+        elif any(term in message for term in ("permission", "authoriz", "scope", "access denied", "授權", "權限")):
             reason = "執行帳號或 OAuth 授權不足"
         elif any(term in message for term in ("not found", "not deployed", "deployment", "找不到")):
             reason = "找不到可執行的部署或函式"
         else:
             reason = "執行函式失敗"
-        print(f"::warning::GAS 執行 API 回報錯誤（代碼 {code if isinstance(code, int) else '未知'}）：{reason}；中午觸發器尚未驗證")
-        return
-    if not result.get("done"):
-        print("::warning::GAS 執行 API 未回報完成；中午觸發器尚未驗證")
-        return
+        raise RuntimeError(f"GAS 執行 API 代碼 {code if isinstance(code, int) else '未知'}：{reason}，未確認中午觸發器")
     value = result.get("response", {}).get("result", {})
-    if not isinstance(value, dict) or value.get("installed") is not True or not value.get("time") or not value.get("timezone"):
-        print("::warning::GAS 未回傳已安裝觸發器的證據")
-        return
-    print(f"GAS 中午觸發器已確認：{value['time']} {value['timezone']}")
+    if (result.get("done") is not True or not isinstance(value, dict)
+            or value.get("installed") is not True or value.get("handler") != "runNoonSchedule"
+            or value.get("time") != "11:30" or value.get("timezone") != "Asia/Taipei"):
+        raise RuntimeError("未確認 runNoonSchedule 11:30 Asia/Taipei")
+    print("GAS 中午觸發器已確認：11:30 Asia/Taipei")
 
 if __name__ == "__main__":
     try:
