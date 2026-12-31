@@ -125,7 +125,17 @@ def repair_noon(script_id, headers):
         print("無法讀取此專案的觸發歷史", exc)
     # Execution API requires an existing API executable deployment and OAuth
     # grants. Do not create public deployments or alter authorization scopes.
-    url = "https://script.googleapis.com/v1/scripts/" + quote(script_id, safe="") + ":run"
+    endpoint = "https://script.googleapis.com/v1/projects/" + quote(script_id, safe="") + "/deployments"
+    deployments = request_json(endpoint, headers=headers).get("deployments", [])
+    executables = [d for d in deployments if any(
+        e.get("entryPointType") == "EXECUTION_API" for e in d.get("entryPoints", []))]
+    print("API executable count:", len(executables), "deployments:", len(deployments))
+    if not executables:
+        raise RuntimeError("此專案沒有 API executable，請由原觸發器帳號在 GAS 執行 repairNoonTrigger")
+    if len(executables) != 1:
+        raise RuntimeError("無法唯一確認 API executable")
+    deployment_id = executables[0]["deploymentId"]
+    url = "https://script.googleapis.com/v1/scripts/" + quote(deployment_id, safe="") + ":run"
     body = json.dumps({"function": "repairNoonTrigger", "devMode": True}).encode()
     try:
         result = request_json(url, method="POST", data=body, headers=headers)
