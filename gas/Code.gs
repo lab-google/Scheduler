@@ -940,7 +940,8 @@ function formatGithubHttpError_(code, bodyText) {
 /** Run once as the clock owner. No dispatch, sheet edits or token changes. */
 function repairSchedulerTriggers() {
   const sheetId = PropertiesService.getScriptProperties().getProperty(PROP_KEYS.LOG_SPREADSHEET_ID);
-  if (sheetId !== '1jhSknw0j9JlCzLcbN1A4VKeH_RBqurqQujCgMLHTsZc') {
+  const digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, sheetId || '');
+  if (Utilities.base64Encode(digest) !== 'ifcA2spNKfeWgNI8anvkWk6XzfpldaV0Dh+/qY36weE=') {
     throw new Error('執行紀錄試算表不符，請檢查原排程專案。未變更觸發器。');
   }
   const lock = LockService.getScriptLock();

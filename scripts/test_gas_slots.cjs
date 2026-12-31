@@ -84,12 +84,14 @@ const duplicate = context.dispatchProjectForSlot_(vm.runInContext('PROJECTS.FRT'
 assert.equal(duplicate.outcome, 'SKIPPED_WINDOW_DUPLICATE');
 assert.equal(duplicate.runId, '459');
 console.log('Scheduler tests passed');
+context.Utilities = {DigestAlgorithm:{SHA_256: 'sha256'}, computeDigest: (_,v) => v,
+  base64Encode: v => v === 'expected' ? 'ifcA2spNKfeWgNI8anvkWk6XzfpldaV0Dh+/qY36weE=' : 'wrong'};
 const other = clockTrigger('other', 'keep');
 triggers.push(other);
 context.PropertiesService.getScriptProperties = () => ({getProperty: () => 'wrong'});
 assert.throws(() => context.repairSchedulerTriggers(), /試算表不符/);
 assert.equal(triggers.length,4);
-context.PropertiesService.getScriptProperties = () => ({getProperty: () => '1jhSknw0j9JlCzLcbN1A4VKeH_RBqurqQujCgMLHTsZc'});
+context.PropertiesService.getScriptProperties = () => ({getProperty: () => 'expected'});
 context.repairSchedulerTriggers();
 assert.equal(triggers.length,4);
 assert.ok(triggers.includes(other));
