@@ -11,7 +11,7 @@ const legacyNoon = clockTrigger('runNoonSchedule', 'legacy-noon');
 const morning = clockTrigger('runMorningSchedule', 'existing-morning');
 const evening = clockTrigger('runEveningSchedule', 'existing-evening');
 const triggers = [legacyNoon, morning, evening];
-const userProps = new Map();
+const userProps = new Map([['NOON_TRIGGER_Asia/Taipei_11:30', 'legacy-noon']]);
 let nextId = 0;
 const context = vm.createContext({
   console,
@@ -97,3 +97,14 @@ assert.equal(triggers.length,4);
 assert.ok(triggers.includes(other));
 assert.equal(context.repairNoonTrigger().installed,true);
 assert.equal(nextId,5);
+
+userProps.delete('NOON_TRIGGER_V2_Asia/Taipei_11:30');
+const previous = triggers.find(t => t.getHandlerFunction() === 'runNoonSchedule');
+assert.equal(context.runEveningSchedule(), '17:30 FRT');
+assert.ok(!triggers.includes(previous));
+assert.equal(nextId, 6);
+assert.equal(context.runMorningSchedule(), '06:00 CTEE,FRT');
+assert.equal(context.runNoonSchedule({triggerUid:'6'}), '11:30 FRT');
+assert.equal(nextId, 6);
+assert.equal(triggers.length, 4);
+assert.ok(triggers.includes(other));

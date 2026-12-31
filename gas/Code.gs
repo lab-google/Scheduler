@@ -11,6 +11,8 @@
 
 const TIMEZONE = 'Asia/Taipei';
 const NOON_SLOT_TIME = '11:30';
+// Rotate once even when the old trigger ID is cached but its clock was edited.
+const NOON_TRIGGER_KEY = 'NOON_TRIGGER_V2_' + TIMEZONE + '_' + NOON_SLOT_TIME;
 const LOG_SPREADSHEET_TITLE = '中央排程器執行紀錄';
 const LOG_SHEET_NAME = '執行紀錄';
 const MAX_DISPATCH_ATTEMPTS = 3;
@@ -49,7 +51,15 @@ const PROJECTS = {
 /**
  * 每日中午僅啟動 FRT。
  */
-function runNoonSchedule() {
+function runNoonSchedule(event) {
+  // Also migrate if only the old noon clock fires. Never dispatch a second run.
+  if (event && event.triggerUid) {
+    try {
+      ensureNoonTrigger_();
+    } catch (err) {
+      console.error('中午觸發器更新失敗', String(err));
+    }
+  }
   return executeScheduleSlot_(NOON_SLOT_TIME, [PROJECTS.FRT]);
 }
 
@@ -59,7 +69,7 @@ function ensureNoonTrigger_() {
   try {
     // Installable triggers are visible only to their creator. Track the ID per user.
     const props = PropertiesService.getUserProperties();
-    const key = 'NOON_TRIGGER_' + TIMEZONE + '_' + NOON_SLOT_TIME;
+    const key = NOON_TRIGGER_KEY;
     const installedId = props.getProperty(key);
     const existing = ScriptApp.getProjectTriggers().filter(function (trigger) {
       return trigger.getHandlerFunction() === 'runNoonSchedule' &&
@@ -961,7 +971,7 @@ function repairSchedulerTriggers() {
           .atHour(hour).nearMinute(minute).inTimezone(TIMEZONE).create());
       }
       PropertiesService.getUserProperties().setProperty(
-        'NOON_TRIGGER_' + TIMEZONE + '_' + NOON_SLOT_TIME, fresh[1].getUniqueId());
+        NOON_TRIGGER_KEY, fresh[1].getUniqueId());
     } catch (err) {
       fresh.forEach(t => ScriptApp.deleteTrigger(t));
       throw err;
