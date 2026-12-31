@@ -11,8 +11,6 @@
 
 const TIMEZONE = 'Asia/Taipei';
 const NOON_SLOT_TIME = '11:30';
-// Rotate once even when the old trigger ID is cached but its clock was edited.
-const NOON_TRIGGER_KEY = 'NOON_TRIGGER_V2_' + TIMEZONE + '_' + NOON_SLOT_TIME;
 const LOG_SPREADSHEET_TITLE = '中央排程器執行紀錄';
 const LOG_SHEET_NAME = '執行紀錄';
 const MAX_DISPATCH_ATTEMPTS = 3;
@@ -49,92 +47,24 @@ const PROJECTS = {
 };
 
 /**
- * 每日中午僅啟動 FRT。
+ * 每日早上 06:00 定時觸發入口：工商時報、FRT 爬蟲
  */
-function runNoonSchedule(event) {
-  // Also migrate if only the old noon clock fires. Never dispatch a second run.
-  if (event && event.triggerUid) {
-    try {
-      ensureNoonTrigger_();
-    } catch (err) {
-      console.error('中午觸發器更新失敗', String(err));
-    }
-  }
-  return executeScheduleSlot_(NOON_SLOT_TIME, [PROJECTS.FRT]);
-}
-
-function ensureNoonTrigger_() {
-  const lock = LockService.getScriptLock();
-  lock.waitLock(30000);
-  try {
-    // Installable triggers are visible only to their creator. Track the ID per user.
-    const props = PropertiesService.getUserProperties();
-    const key = NOON_TRIGGER_KEY;
-    const installedId = props.getProperty(key);
-    const existing = ScriptApp.getProjectTriggers().filter(function (trigger) {
-      return trigger.getHandlerFunction() === 'runNoonSchedule' &&
-        trigger.getEventType() === ScriptApp.EventType.CLOCK;
-    });
-    let current = existing.find(function (trigger) {
-      return trigger.getUniqueId() === installedId;
-    });
-    if (!current) {
-      const [hour, minute] = NOON_SLOT_TIME.split(':').map(Number);
-      current = ScriptApp.newTrigger('runNoonSchedule')
-        .timeBased().everyDays(1).atHour(hour).nearMinute(minute).inTimezone(TIMEZONE).create();
-      try {
-        props.setProperty(key, current.getUniqueId());
-      } catch (err) {
-        ScriptApp.deleteTrigger(current);
-        throw err;
-      }
-      console.log('已建立 FRT 中午定時觸發器（' + TIMEZONE + ' ' + NOON_SLOT_TIME + '）');
-    }
-    existing.forEach(function (trigger) {
-      if (trigger.getUniqueId() !== current.getUniqueId()) ScriptApp.deleteTrigger(trigger);
-    });
-    return current;
-  } finally {
-    lock.releaseLock();
-  }
-}
-
 function runMorningSchedule() {
-  // Upgrade existing installs without reinstalling other projects' triggers.
-  try {
-    ensureNoonTrigger_();
-  } catch (err) {
-    console.error('中午觸發器檢查失敗', String(err));
-  }
   return executeScheduleSlot_('06:00', [PROJECTS.CTEE, PROJECTS.FRT]);
+}
+
+/**
+ * 每日中午 11:30 定時觸發入口：FRT 爬蟲
+ */
+function runNoonSchedule() {
+  return executeScheduleSlot_(NOON_SLOT_TIME, [PROJECTS.FRT]);
 }
 
 /**
  * 每日下午 17:30 定時觸發入口：FRT 爬蟲
  */
 function runEveningSchedule() {
-  try {
-    repairNoonTrigger();
-  } catch (err) {
-    console.error('中午觸發器檢查失敗', String(err));
-  }
   return executeScheduleSlot_('17:30', [PROJECTS.FRT]);
-}
-
-/** Install or replace the FRT noon trigger for the current owner. */
-function repairNoonTrigger() {
-  const trigger = ensureNoonTrigger_();
-  return { installed: true, handler: trigger.getHandlerFunction(), time: NOON_SLOT_TIME, timezone: TIMEZONE };
-}
-
-/** One-time repair and current-day catch-up when noon was missed. */
-function repairAndCatchUpNoon() {
-  const repaired = repairNoonTrigger();
-  const now = Utilities.formatDate(new Date(), TIMEZONE, 'HH:mm');
-  if (now >= NOON_SLOT_TIME && now < '14:30') {
-    repaired.catchUp = runNoonSchedule();
-  }
-  return repaired;
 }
 
 /**
@@ -245,6 +175,14 @@ function installDailyTriggers_() {
     .inTimezone(TIMEZONE)
     .create();
 
+  const noonTrigger = ScriptApp.newTrigger('runNoonSchedule')
+    .timeBased()
+    .everyDays(1)
+    .atHour(11)
+    .nearMinute(30)
+    .inTimezone(TIMEZONE)
+    .create();
+
   const eveningTrigger = ScriptApp.newTrigger('runEveningSchedule')
     .timeBased()
     .everyDays(1)
@@ -255,7 +193,7 @@ function installDailyTriggers_() {
 
   const installed = [
     { handler: 'runMorningSchedule', hour: 6, minute: 0, triggerId: morningTrigger.getUniqueId() },
-    { handler: 'runNoonSchedule', hour: 11, minute: 30, triggerId: ensureNoonTrigger_().getUniqueId() },
+    { handler: 'runNoonSchedule', hour: 11, minute: 30, triggerId: noonTrigger.getUniqueId() },
     { handler: 'runEveningSchedule', hour: 17, minute: 30, triggerId: eveningTrigger.getUniqueId() }
   ];
 
@@ -947,41 +885,66 @@ function formatGithubHttpError_(code, bodyText) {
 
   return detail ? zhDesc + '（原始訊息：' + detail + '）' : zhDesc;
 }
-/** Run once as the clock owner. No dispatch, sheet edits or token changes. */
+/**
+ * 僅重建本排程器的三個每日定時觸發器（06:00 / 11:30 / 17:30，Asia/Taipei）。
+ * 必須直接在 GAS 編輯器（HEAD）執行，避免由版本化部署建立而鎖死舊版程式。
+ * 不會發動任何爬蟲，也不會更動 Script Properties、Token、歷史紀錄或其他無關觸發器。
+ */
 function repairSchedulerTriggers() {
-  const sheetId = PropertiesService.getScriptProperties().getProperty(PROP_KEYS.LOG_SPREADSHEET_ID);
-  const digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, sheetId || '');
-  if (Utilities.base64Encode(digest) !== 'ifcA2spNKfeWgNI8anvkWk6XzfpldaV0Dh+/qY36weE=') {
-    throw new Error('執行紀錄試算表不符，請檢查原排程專案。未變更觸發器。');
-  }
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
-    const slots = [['runMorningSchedule', 6, 0], ['runNoonSchedule', 11, 30],
-                   ['runEveningSchedule', 17, 30]];
-    const managed = () => ScriptApp.getProjectTriggers().filter(t =>
-      t.getEventType() === ScriptApp.EventType.CLOCK &&
-      slots.some(([name]) => name === t.getHandlerFunction()));
-    const old = managed();
-    if (!old.length) throw new Error('此帳號沒有既有排程，請切換至原觸發器擁有者。');
+    const slots = [
+      ['runMorningSchedule', 6, 0],
+      ['runNoonSchedule', 11, 30],
+      ['runEveningSchedule', 17, 30]
+    ];
+    const slotNames = slots.map(function (s) { return s[0]; });
+    const oldTriggers = ScriptApp.getProjectTriggers().filter(function (t) {
+      return t.getEventType() === ScriptApp.EventType.CLOCK &&
+        slotNames.indexOf(t.getHandlerFunction()) !== -1;
+    });
+
     const fresh = [];
     try {
-      for (const [name, hour, minute] of slots) {
-        fresh.push(ScriptApp.newTrigger(name).timeBased().everyDays(1)
-          .atHour(hour).nearMinute(minute).inTimezone(TIMEZONE).create());
-      }
-      PropertiesService.getUserProperties().setProperty(
-        NOON_TRIGGER_KEY, fresh[1].getUniqueId());
+      slots.forEach(function (slot) {
+        fresh.push(
+          ScriptApp.newTrigger(slot[0])
+            .timeBased()
+            .everyDays(1)
+            .atHour(slot[1])
+            .nearMinute(slot[2])
+            .inTimezone(TIMEZONE)
+            .create()
+        );
+      });
     } catch (err) {
-      fresh.forEach(t => ScriptApp.deleteTrigger(t));
+      fresh.forEach(function (t) { ScriptApp.deleteTrigger(t); });
       throw err;
     }
-    old.forEach(t => ScriptApp.deleteTrigger(t));
-    const active = managed();
-    if (active.length !== 3 || !fresh.every(t => active.some(a => a.getUniqueId() === t.getUniqueId()))) {
-      throw new Error('請在觸發器頁面檢查三個排程是否重複或缺少');
+
+    oldTriggers.forEach(function (t) {
+      ScriptApp.deleteTrigger(t);
+    });
+
+    const active = ScriptApp.getProjectTriggers().filter(function (t) {
+      return t.getEventType() === ScriptApp.EventType.CLOCK &&
+        slotNames.indexOf(t.getHandlerFunction()) !== -1;
+    });
+    if (active.length !== 3) {
+      throw new Error('重建後觸發器數量異常（目前 ' + active.length + ' 個），請於觸發器頁面確認');
     }
-    console.log('已重建本帳號排程 06:00 工商時報、FRT / 11:30 FRT / 17:30 FRT。未派送任何工作。');
+
+    const summary = fresh.map(function (t, i) {
+      return {
+        handler: slots[i][0],
+        time: String(slots[i][1]).padStart(2, '0') + ':' + String(slots[i][2]).padStart(2, '0'),
+        timezone: TIMEZONE,
+        triggerId: t.getUniqueId()
+      };
+    });
+    console.log('已由 HEAD 重建三個每日定時觸發器（未派送任何爬蟲）：' + JSON.stringify(summary));
+    return summary;
   } finally {
     lock.releaseLock();
   }

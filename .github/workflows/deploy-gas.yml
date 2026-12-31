@@ -51,7 +51,7 @@ jobs:
             exit 0
           fi
           if [ "$APPLY" = "true" ]; then
-            python3 scripts/deploy_gas.py --apply --repair-noon
+            python3 scripts/deploy_gas.py --apply
           else
             python3 scripts/deploy_gas.py
           fi
