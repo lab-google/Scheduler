@@ -937,3 +937,41 @@ function formatGithubHttpError_(code, bodyText) {
 
   return detail ? zhDesc + '（原始訊息：' + detail + '）' : zhDesc;
 }
+/** Run once as the clock owner. No dispatch, sheet edits or token changes. */
+function repairSchedulerTriggers() {
+  const sheetId = PropertiesService.getScriptProperties().getProperty(PROP_KEYS.LOG_SPREADSHEET_ID);
+  if (sheetId !== '1jhSknw0j9JlCzLcbN1A4VKeH_RBqurqQujCgMLHTsZc') {
+    throw new Error('執行紀錄試算表不符，請檢查原排程專案。未變更觸發器。');
+  }
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const slots = [['runMorningSchedule', 6, 0], ['runNoonSchedule', 11, 30],
+                   ['runEveningSchedule', 17, 30]];
+    const managed = () => ScriptApp.getProjectTriggers().filter(t =>
+      t.getEventType() === ScriptApp.EventType.CLOCK &&
+      slots.some(([name]) => name === t.getHandlerFunction()));
+    const old = managed();
+    if (!old.length) throw new Error('此帳號沒有既有排程，請切換至原觸發器擁有者。');
+    const fresh = [];
+    try {
+      for (const [name, hour, minute] of slots) {
+        fresh.push(ScriptApp.newTrigger(name).timeBased().everyDays(1)
+          .atHour(hour).nearMinute(minute).inTimezone(TIMEZONE).create());
+      }
+      PropertiesService.getUserProperties().setProperty(
+        'NOON_TRIGGER_' + TIMEZONE + '_' + NOON_SLOT_TIME, fresh[1].getUniqueId());
+    } catch (err) {
+      fresh.forEach(t => ScriptApp.deleteTrigger(t));
+      throw err;
+    }
+    old.forEach(t => ScriptApp.deleteTrigger(t));
+    const active = managed();
+    if (active.length !== 3 || !fresh.every(t => active.some(a => a.getUniqueId() === t.getUniqueId()))) {
+      throw new Error('請在觸發器頁面檢查三個排程是否重複或缺少');
+    }
+    console.log('已重建本帳號排程 06:00 工商時報、FRT / 11:30 FRT / 17:30 FRT。未派送任何工作。');
+  } finally {
+    lock.releaseLock();
+  }
+}

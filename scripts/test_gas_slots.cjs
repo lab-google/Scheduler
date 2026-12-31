@@ -24,8 +24,8 @@ const context = vm.createContext({
       return {
         timeBased() { return this; },
         everyDays(n) { assert.equal(n, 1); return this; },
-        atHour(n) { assert.equal(n, 11); return this; },
-        nearMinute(n) { assert.equal(n, 30); return this; },
+        atHour(n) { assert.equal(n, {runMorningSchedule:6, runNoonSchedule:11, runEveningSchedule:17}[name]); return this; },
+        nearMinute(n) { assert.equal(n, name === 'runMorningSchedule' ? 0 : 30); return this; },
         inTimezone(tz) { assert.equal(tz, 'Asia/Taipei'); return this; },
         create() {
           const t = clockTrigger(name, String(++nextId));
@@ -84,3 +84,14 @@ const duplicate = context.dispatchProjectForSlot_(vm.runInContext('PROJECTS.FRT'
 assert.equal(duplicate.outcome, 'SKIPPED_WINDOW_DUPLICATE');
 assert.equal(duplicate.runId, '459');
 console.log('Scheduler tests passed');
+const other = clockTrigger('other', 'keep');
+triggers.push(other);
+context.PropertiesService.getScriptProperties = () => ({getProperty: () => 'wrong'});
+assert.throws(() => context.repairSchedulerTriggers(), /試算表不符/);
+assert.equal(triggers.length,4);
+context.PropertiesService.getScriptProperties = () => ({getProperty: () => '1jhSknw0j9JlCzLcbN1A4VKeH_RBqurqQujCgMLHTsZc'});
+context.repairSchedulerTriggers();
+assert.equal(triggers.length,4);
+assert.ok(triggers.includes(other));
+assert.equal(context.repairNoonTrigger().installed,true);
+assert.equal(nextId,5);
